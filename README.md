@@ -16,14 +16,14 @@ Zero-dependency, single-script modern Neovim setup tailored for legacy Ubuntu & 
 Run the setup script directly on any Ubuntu / Debian machine:
 
 ```bash
-curl -fsSL https://githubusercontent.com | bash
+curl -fsSL https://githubusercontent.com/koffman1101/nvim-legacy/main/install_nvim_legacy.sh | bash
 source ~/.bashrc
 ```
 
 Or clone and run locally:
 
 ```bash
-git clone https://github.com
+git clone https://github.com/koffman1101/nvim-legacy.git
 cd nvim-legacy
 chmod +x install_nvim_legacy.sh && ./install_nvim_legacy.sh
 source ~/.bashrc
