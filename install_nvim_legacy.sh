@@ -1,4 +1,4 @@
-cat << 'EOF' > install_nvim.sh
+cat << 'EOF' > install_nvim_legacy.sh
 #!/usr/bin/env bash
 set -o pipefail
 
@@ -136,7 +136,7 @@ vim.g.netrw_liststyle = 3
 vim.g.netrw_winsize = 25
 map("n", "<leader>e", "<cmd>Lexplore<cr>", { desc = "File Explorer" })
 EOF
-cat << 'EOF' >> install_nvim.sh
+cat << 'EOF' >> install_nvim_legacy.sh
 
 cat << 'LUA_EOF2' >> "$HOME/.config/nvim/init.lua"
 -- 5. True multi-word fuzzy finder (parses full cmdline across spaces, excludes toolchains, ranks best match #1)
@@ -379,13 +379,13 @@ vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI", "BufEnter", "TextCh
 LUA_EOF2
 EOF
 python3 -c '
-s = open("install_nvim.sh").read()
+s = open("install_nvim_legacy.sh").read()
 idx = s.find("LUA_EOF2\nEOF\n")
 if idx != -1:
-    open("install_nvim.sh", "w").write(s[:idx + len("LUA_EOF2\nEOF\n")])
+    open("install_nvim_legacy.sh", "w").write(s[:idx + len("LUA_EOF2\nEOF\n")])
 '
 
-cat << 'EOF' >> install_nvim.sh
+cat << 'EOF' >> install_nvim_legacy.sh
 
 cat << 'LUA_EOF3A' >> "$HOME/.config/nvim/init.lua"
 -- 10. Smart HTML/JS/CSS embedded block formatter (Visual + Space+f, or :FormatBlock)
@@ -541,13 +541,13 @@ vim.keymap.set("x", "<leader>f", ":FormatBlock<cr>", { desc = "Format selected H
 LUA_EOF3A
 EOF
 python3 -c '
-s = open("install_nvim.sh").read()
+s = open("install_nvim_legacy.sh").read()
 idx = s.find("LUA_EOF3A\nEOF\n")
 if idx != -1:
-    open("install_nvim.sh", "w").write(s[:idx + len("LUA_EOF3A\nEOF\n")])
+    open("install_nvim_legacy.sh", "w").write(s[:idx + len("LUA_EOF3A\nEOF\n")])
 '
 
-cat << 'EOF' >> install_nvim.sh
+cat << 'EOF' >> install_nvim_legacy.sh
 
 cat << 'LUA_EOF3B1' >> "$HOME/.config/nvim/init.lua"
 -- 11. Classic Taglist-style left sidebar outline (Space+o)
@@ -647,7 +647,7 @@ local function flatten_lsp_symbols(syms, depth, out, seen_lines)
 end
 LUA_EOF3B1
 EOF
-cat << 'EOF' >> install_nvim.sh
+cat << 'EOF' >> install_nvim_legacy.sh
 
 cat << 'LUA_EOF3B2' >> "\$HOME/.config/nvim/init.lua"
 local function collect_c_symbols(bufnr, out, seen_lines)
@@ -776,7 +776,7 @@ end, { desc = "Toggle Left Taglist Sidebar" })
 LUA_EOF3B2
 EOF
 
-cat << 'EOF' >> install_nvim.sh
+cat << 'EOF' >> install_nvim_legacy.sh
 
 cat << 'LUA_EOF4A' >> "$HOME/.config/nvim/init.lua"
 -- 12. Identify true Shell scripts by skipping leading comments & checking first code line for Shebang
@@ -900,7 +900,7 @@ vim.keymap.set("n", "<leader>d", function()
 end, { desc = "Prompt symbol name and jump to definition" })
 LUA_EOF4A
 EOF
-cat << 'EOF' >> install_nvim.sh
+cat << 'EOF' >> install_nvim_legacy.sh
 
 cat << 'LUA_EOF4B1' >> "$HOME/.config/nvim/init.lua"
 -- 13. Smart References (gr, excludes definitions) & Same-Filetype Live Grep (<leader>g)
@@ -1024,7 +1024,7 @@ end, { desc = "Highlight symbol in local function scope" })
 vim.keymap.set("n", "<Esc>", clear_symbol_hl, { silent = true, desc = "Clear all highlights" })
 LUA_EOF4B1
 EOF
-cat << 'EOF' >> install_nvim.sh
+cat << 'EOF' >> install_nvim_legacy.sh
 
 cat << 'LUA_EOF4B2' >> "$HOME/.config/nvim/init.lua"
 -- 15. Bottom-anchored W11 Reload Prompt on External File Modification
@@ -1130,7 +1130,7 @@ vim.keymap.set("n", "<leader>I", function()
   local item = _warm_palette[_warm_idx]
   vim.api.nvim_set_hl(0, "IndentGuideActive", { ctermfg = item.id })
   vim.cmd("redraw")
-  for _, p in ipairs({ vim.fn.expand("~/.config/nvim/init.lua"), "install_nvim.sh" }) do
+  for _, p in ipairs({ vim.fn.expand("~/.config/nvim/init.lua"), "install_nvim_legacy.sh" }) do
     if vim.fn.filereadable(p) == 1 then
       local lines = vim.fn.readfile(p)
       for i, l in ipairs(lines) do
@@ -1185,6 +1185,6 @@ echo " 2. Launch 'nvim' to start coding!"
 echo "=================================================="
 EOF
 
-chmod +x install_nvim.sh
-bash -n install_nvim.sh && echo "All 4 Parts Assembled & Bash Syntax Verified!"
+chmod +x install_nvim_legacy.sh
+bash -n install_nvim_legacy.sh && echo "All 4 Parts Assembled & Bash Syntax Verified!"
 
