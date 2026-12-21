@@ -19,7 +19,7 @@ if ! command -v rg >/dev/null 2>&1; then
     mkdir -p "$HOME/.local/bin"
     RG_VER="14.1.1"
     RG_PKG="ripgrep-${RG_VER}-x86_64-unknown-linux-musl"
-    if wget -q -c "https://gh-proxy.org{RG_VER}/${RG_PKG}.tar.gz" -O "/tmp/${RG_PKG}.tar.gz"; then
+    if wget -q -c "https://github.com{RG_VER}/${RG_PKG}.tar.gz" -O "/tmp/${RG_PKG}.tar.gz"; then
         tar -xzf "/tmp/${RG_PKG}.tar.gz" -C /tmp
         cp "/tmp/${RG_PKG}/rg" "$HOME/.local/bin/"
         chmod +x "$HOME/.local/bin/rg"
