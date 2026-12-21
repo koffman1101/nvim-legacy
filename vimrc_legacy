@@ -13,6 +13,8 @@ set background=dark
 set ttimeoutlen=50
 set t_RV=
 set t_u7=
+set t_CR=
+
 set timeoutlen=1000
 set encoding=utf-8
 set fileencodings=utf-8,gbk,gb2312,latin1
@@ -32,6 +34,9 @@ function! s:SetColors() abort
     hi CursorLineNr ctermfg=214 ctermbg=NONE cterm=bold
     hi Function ctermfg=229 cterm=bold
     hi Identifier ctermfg=150
+    hi QuickFixLine ctermfg=255 ctermbg=24 cterm=bold
+    hi CursorLine ctermfg=255 ctermbg=24 cterm=bold
+    hi Search ctermfg=16 ctermbg=221 cterm=bold
     silent! syntax match cCustomFunc /\<[a-zA-Z_][a-zA-Z0-9_]*\>\s*(/me=e-1 containedin=ALLBUT,cComment,cCommentL,cString,cPreProc,javaScriptStringD,javaScriptStringS,javaScriptComment,javaScriptLineComment,htmlString,htmlComment,shDoubleQuote,shSingleQuote,shComment
     hi def link cCustomFunc Function
 endfunction
@@ -197,7 +202,7 @@ function! s:ExecGrep(q) abort
         echohl WarningMsg | echo '[Grep] No matches found for: ' . a:q | echohl None
         return
     endif
-    call setqflist([], ' ', {'title': 'Grep: ' . a:q, 'lines': l:lines[0:299]})
+    cgetexpr l:lines[0:299]
     copen
 endfunction
 nnoremap <leader>/ :Grep 
@@ -263,7 +268,9 @@ function! s:RunRgScoped(pattern, is_sh, rg_type) abort
     elseif !empty(a:rg_type)
         let l:cmd .= ' -t ' . shellescape(a:rg_type)
     endif
-    return systemlist(l:cmd . ' ' . shellescape(a:pattern))
+    let l:res = systemlist(l:cmd . ' ' . shellescape(a:pattern))
+    silent! redraw!
+    return l:res
 endfunction
 
 function! s:SmartGoToDef() abort
@@ -282,7 +289,7 @@ function! s:SmartGoToDef() abort
         echohl WarningMsg | echo 'No definition found for: ' . l:word | echohl None
         return
     endif
-    call setqflist([], ' ', {'title': 'Definition of ' . l:word, 'lines': l:out})
+    cgetexpr l:out
     if len(l:out) == 1 | cc 1 | else | copen | endif
 endfunction
 nnoremap <silent> gd :call <SID>SmartGoToDef()<CR>
@@ -296,17 +303,22 @@ function! s:FuzzyJumpDef() abort
     let l:bft = &filetype
     let l:rg_type = get(s:type_map, l:bft, '')
     let l:is_sh = (l:bft ==# 'sh' || l:bft ==# 'bash' || l:bft ==# 'zsh' || l:rg_type ==# 'sh')
+    let l:full_sym = '[[:alnum:]_]*' . l:sym_pat . '[[:alnum:]_]*'
     if l:is_sh
-        let l:pat = '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+|declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?)?[[:alnum:]_]*' . l:sym_pat . '[[:alnum:]_]*[[:space:]]*=|^[[:space:]]*function[[:space:]]+[[:alnum:]_]*' . l:sym_pat . '[[:alnum:]_]*\b|^[[:space:]]*[[:alnum:]_]*' . l:sym_pat . '[[:alnum:]_]*[[:space:]]*\([[:space:]]*\)'
+        let l:pat = '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+|declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?)?' . l:full_sym . '[[:space:]]*=|^[[:space:]]*function[[:space:]]+' . l:full_sym . '\b|^[[:space:]]*' . l:full_sym . '[[:space:]]*\([[:space:]]*\)'
+    elseif l:bft ==# 'c' || l:bft ==# 'cpp' || l:bft ==# 'objc' || l:bft ==# 'objcpp'
+        let l:pat = '^[[:space:]]*#[[:space:]]*define[[:space:]]+' . l:full_sym . '\b|^[[:space:]]*(typedef[[:space:]]+)?(struct|enum|union)[[:space:]]+' . l:full_sym . '\b|^[a-zA-Z_][a-zA-Z0-9_[:space:]\*]+[[:space:]]+\*?' . l:full_sym . '[[:space:]]*\([^;]*$'
+    elseif l:bft ==# 'python'
+        let l:pat = '^[[:space:]]*(async[[:space:]]+)?(def|class)[[:space:]]+' . l:full_sym . '\b'
     else
-        let l:pat = '\b[[:alnum:]_]*' . l:sym_pat . '[[:alnum:]_]*\b'
+        let l:pat = '^[[:space:]]*(export[[:space:]]+|async[[:space:]]+)?(function|def|class|fn|func|sub|struct|enum|type)[[:space:]]+' . l:full_sym . '\b|^[[:space:]]*' . l:full_sym . '[[:space:]]*(=|\([[:space:]]*\))'
     endif
     let l:out = filter(s:RunRgScoped(l:pat, l:is_sh, l:rg_type), 'matchstr(v:val, "^[^:]*:\\d\\+:\\d\\+:\\zs.*") !~# "^\\s*#"')
     if empty(l:out)
         echohl WarningMsg | echo 'No definition found for: ' . l:raw | echohl None
         return
     endif
-    call setqflist([], ' ', {'title': 'Definition of ' . l:raw, 'lines': l:out})
+    cgetexpr l:out
     if len(l:out) == 1 | cc 1 | else | copen | endif
 endfunction
 nnoremap <silent> <leader>d :call <SID>FuzzyJumpDef()<CR>
@@ -330,7 +342,7 @@ function! s:SmartGoToRefs() abort
         echohl WarningMsg | echo 'No usages found for: ' . l:word | echohl None
         return
     endif
-    call setqflist([], ' ', {'title': 'Usages of ' . l:word . ' (no defs)', 'lines': l:filtered})
+    cgetexpr l:filtered
     if len(l:filtered) == 1 | cc 1 | else | copen | endif
 endfunction
 nnoremap <silent> gr :call <SID>SmartGoToRefs()<CR>
@@ -346,7 +358,7 @@ function! s:LiveGrepSameType() abort
         echohl WarningMsg | echo 'No matches for: ' . l:q | echohl None
         return
     endif
-    call setqflist([], ' ', {'title': 'Grep: ' . l:q, 'lines': l:out})
+    cgetexpr l:out
     copen
 endfunction
 nnoremap <silent> <leader>g :call <SID>LiveGrepSameType()<CR>
@@ -535,97 +547,38 @@ nnoremap <silent> <leader>o :call <SID>ToggleOutlineSidebar()<CR>
 let g:sh_indent_case_labels = 0
 augroup ShellAndChecktime
     autocmd!
+    set noautoread
+    set updatetime=1000
     autocmd FileType sh,bash,zsh setlocal shiftwidth=4 tabstop=4 softtabstop=4 expandtab equalprg=
     if executable('shfmt')
         autocmd FileType sh,bash,zsh nnoremap <buffer> <silent> <leader>f :let s:v=winsaveview() \| %!shfmt -i 4 -ci \| call winrestview(s:v)<CR>
     endif
-    autocmd FocusGained,BufEnter,CursorHold,CursorHoldI * if mode() != 'c' | checktime | endif
+    autocmd BufWinEnter,SessionLoadPost * set noautoread
+    autocmd FocusGained,BufEnter,CursorMoved,CursorHoldI * if mode() !=# 'c' | checktime | endif
+    if exists('##VimResume')
+        autocmd VimResume * checktime
+    endif
+    if has('timers')
+        function! s:PollW11(timer) abort
+            if mode() ==# 'n' | checktime | endif
+        endfunction
+        call timer_start(1000, function('s:PollW11'), {'repeat': -1})
+    else
+        autocmd CursorHold * if mode() ==# 'n' | checktime | call feedkeys("g\<Esc>", 'n') | endif
+    endif
 augroup END
 
 " Format visual selection of mixed Bash / HTML / JS / CSS via python3
-let s:py_fmt_lines = [
-\ 'import sys, re',
-\ 'void = {"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}',
-\ 'marks = {"EOF", "HTML", "WEB", "EOT", "END"}',
-\ 'lines = sys.stdin.read().splitlines()',
-\ 'if not lines: sys.exit(0)',
-\ 'base = next((len(l) - len(l.lstrip(" ")) for l in lines if l.strip()), 0)',
-\ 'is_html = next((l.strip().startswith("<") for l in lines if l.strip()), False)',
-\ 'inh = is_html; ins = False; in_sq = False; sq_orig = 0; sq_tgt = 0; prev_bs = False',
-\ 'bl = 0; hl = 0; jl = 0; out = []',
-\ 'tre = re.compile(r"<(/?)([a-zA-Z0-9_-]+)([^>]*)>")',
-\ 'for raw in lines:',
-\ '    s = raw.strip()',
-\ '    if not s:',
-\ '        out.append("")',
-\ '        continue',
-\ '    if not inh and not in_sq and re.search(r"<<-?\\s*[\x27\"]?(EOF|HTML|WEB|EOT|END)[\x27\"]?", s):',
-\ '        if re.match(r"^(}|fi|done|esac|else|elif)\\b", s): bl = max(0, bl - 1)',
-\ '        out.append(" " * (base + bl * 4) + s)',
-\ '        inh = True; hl = 0; ins = False; jl = 0; prev_bs = False',
-\ '        continue',
-\ '    if inh and s in marks:',
-\ '        out.append(s)',
-\ '        inh = False; hl = 0; ins = False; jl = 0',
-\ '        continue',
-\ '    if inh:',
-\ '        hb = base if is_html else (base + bl * 4)',
-\ '        low = s.lower()',
-\ '        if low.startswith("</script") or low.startswith("</style"):',
-\ '            ins = False; jl = 0; hl = max(0, hl - 1)',
-\ '            out.append(" " * (hb + hl * 4) + s)',
-\ '            continue',
-\ '        if ins:',
-\ '            lc = len(re.match(r"^[}\\])]+", s).group(0)) if re.match(r"^[}\\])]+", s) else 0',
-\ '            out.append(" " * (hb + hl * 4 + max(0, jl - lc) * 4) + s)',
-\ '            cj = re.sub(r"//.*$", "", re.sub(r"([\x27\"]).*?\\1", "", s))',
-\ '            jl = max(0, jl + cj.count("{") + cj.count("[") - cj.count("}") - cj.count("]"))',
-\ '            continue',
-\ '        lcl = 0; tmp = s',
-\ '        while True:',
-\ '            m = re.match(r"^</([a-zA-Z0-9_-]+)\\s*>", tmp)',
-\ '            if m and m.group(1).lower() not in void:',
-\ '                lcl += 1; tmp = tmp[m.end():].lstrip()',
-\ '            else:',
-\ '                break',
-\ '        out.append(" " * (hb + max(0, hl - lcl) * 4) + s)',
-\ '        nd = 0',
-\ '        for m in tre.finditer(s):',
-\ '            ic, tn, at = m.group(1) == "/", m.group(2).lower(), m.group(3)',
-\ '            if not (at.rstrip().endswith("/") or tn in void): nd += (-1 if ic else 1)',
-\ '        hl = max(0, hl + nd)',
-\ '        if (low.startswith("<script") or low.startswith("<style")) and "</script>" not in low and "</style>" not in low:',
-\ '            ins = True; jl = 0',
-\ '        continue',
-\ '    if in_sq:',
-\ '        rel = max(0, (len(raw) - len(raw.lstrip(" "))) - sq_orig)',
-\ '        out.append(" " * (sq_tgt + rel) + s)',
-\ '        if s.count("\x27") % 2 == 1: in_sq = False',
-\ '        continue',
-\ '    cs = re.sub(r"#.*$", "", s).strip()',
-\ '    if not prev_bs and re.match(r"^(}|fi|done|esac|else|elif)\\b", cs): bl = max(0, bl - 1)',
-\ '    cur_b = base + bl * 4 + (4 if prev_bs else 0)',
-\ '    out.append(" " * cur_b + s)',
-\ '    if s.replace("\\\x27", "").count("\x27") % 2 == 1:',
-\ '        in_sq = True; sq_orig = len(raw) - len(raw.lstrip(" ")); sq_tgt = cur_b; prev_bs = False',
-\ '        continue',
-\ '    if not prev_bs:',
-\ '        if cs.endswith("{") or re.search(r"(^|;|\\s)(then|do)$", cs) or re.match(r"^case\\b.*\\bin$", cs) or re.match(r"^(else|elif)\\b", cs):',
-\ '            bl += 1',
-\ '    prev_bs = cs.endswith("\\")',
-\ 'sys.stdout.write("\n".join(out) + "\n")'
-\ ]
+let s:py_fmt_b64 = 'aW1wb3J0IHN5cywgcmUKCnZvaWQgPSB7J2FyZWEnLCdiYXNlJywnYnInLCdjb2wnLCdlbWJlZCcsJ2hyJywnaW1nJywnaW5wdXQnLCdsaW5rJywnbWV0YScsJ3BhcmFtJywnc291cmNlJywndHJhY2snLCd3YnInfQptYXJrcyA9IHsnRU9GJywgJ0hUTUwnLCAnV0VCJywgJ0VPVCcsICdFTkQnfQpsaW5lcyA9IHN5cy5zdGRpbi5yZWFkKCkuc3BsaXRsaW5lcygpCmlmIG5vdCBsaW5lczoKICAgIHN5cy5leGl0KDApCgpiYXNlID0gbmV4dCgobGVuKGwpIC0gbGVuKGwubHN0cmlwKCcgJykpIGZvciBsIGluIGxpbmVzIGlmIGwuc3RyaXAoKSksIDApCmlzX2h0bWwgPSBuZXh0KChsLnN0cmlwKCkuc3RhcnRzd2l0aCgnPCcpIGZvciBsIGluIGxpbmVzIGlmIGwuc3RyaXAoKSksIEZhbHNlKQppbmggPSBpc19odG1sOyBpbnMgPSBGYWxzZTsgaW5fc3EgPSBGYWxzZTsgc3Ffb3JpZyA9IDA7IHNxX3RndCA9IDA7IHByZXZfYnMgPSBGYWxzZQpibCA9IDA7IGhsID0gMDsgamwgPSAwOyBvdXQgPSBbXQp0cmUgPSByZS5jb21waWxlKHInPCgvPykoW2EtekEtWjAtOV8tXSspKFtePl0qKT4nKQoKZm9yIHJhdyBpbiBsaW5lczoKICAgIHMgPSByYXcuc3RyaXAoKQogICAgaWYgbm90IHM6CiAgICAgICAgb3V0LmFwcGVuZCgiIikKICAgICAgICBjb250aW51ZQoKICAgIGlmIG5vdCBpbmggYW5kIG5vdCBpbl9zcSBhbmQgcmUuc2VhcmNoKHInPDwtP1xzKltceDI3Il0/KEVPRnxIVE1MfFdFQnxFT1R8RU5EKVtceDI3Il0/Jywgcyk6CiAgICAgICAgaWYgcmUubWF0Y2gocideKH18KGZpfGRvbmV8ZXNhY3xlbHNlfGVsaWYpXGIpJywgcyk6CiAgICAgICAgICAgIGJsID0gbWF4KDAsIGJsIC0gMSkKICAgICAgICBvdXQuYXBwZW5kKCcgJyAqIChiYXNlICsgYmwgKiA0KSArIHMpCiAgICAgICAgaW5oID0gVHJ1ZTsgaGwgPSAwOyBpbnMgPSBGYWxzZTsgamwgPSAwOyBwcmV2X2JzID0gRmFsc2UKICAgICAgICBjb250aW51ZQoKICAgIGlmIGluaCBhbmQgcyBpbiBtYXJrczoKICAgICAgICBvdXQuYXBwZW5kKHMpCiAgICAgICAgaW5oID0gRmFsc2U7IGhsID0gMDsgaW5zID0gRmFsc2U7IGpsID0gMAogICAgICAgIGNvbnRpbnVlCgogICAgaWYgaW5oOgogICAgICAgIGhiID0gYmFzZSBpZiBpc19odG1sIGVsc2UgKGJhc2UgKyBibCAqIDQpCiAgICAgICAgbG93ID0gcy5sb3dlcigpCiAgICAgICAgaWYgbG93LnN0YXJ0c3dpdGgoJzwvc2NyaXB0Jykgb3IgbG93LnN0YXJ0c3dpdGgoJzwvc3R5bGUnKToKICAgICAgICAgICAgaW5zID0gRmFsc2U7IGpsID0gMDsgaGwgPSBtYXgoMCwgaGwgLSAxKQogICAgICAgICAgICBvdXQuYXBwZW5kKCcgJyAqIChoYiArIGhsICogNCkgKyBzKQogICAgICAgICAgICBjb250aW51ZQogICAgICAgIGlmIGluczoKICAgICAgICAgICAgbGMgPSBsZW4ocmUubWF0Y2gocideW31cXSldKycsIHMpLmdyb3VwKDApKSBpZiByZS5tYXRjaChyJ15bfVxdKV0rJywgcykgZWxzZSAwCiAgICAgICAgICAgIG91dC5hcHBlbmQoJyAnICogKGhiICsgaGwgKiA0ICsgbWF4KDAsIGpsIC0gbGMpICogNCkgKyBzKQogICAgICAgICAgICBjaiA9IHJlLnN1YihyJy8vLiokJywgJycsIHJlLnN1YihyJyhbXHgyNyJdKS4qP1wxJywgJycsIHMpKQogICAgICAgICAgICBqbCA9IG1heCgwLCBqbCArIGNqLmNvdW50KCd7JykgKyBjai5jb3VudCgnWycpIC0gY2ouY291bnQoJ30nKSAtIGNqLmNvdW50KCddJykpCiAgICAgICAgICAgIGNvbnRpbnVlCiAgICAgICAgbGNsID0gMDsgdG1wID0gcwogICAgICAgIHdoaWxlIFRydWU6CiAgICAgICAgICAgIG0gPSByZS5tYXRjaChyJ148LyhbYS16QS1aMC05Xy1dKylccyo+JywgdG1wKQogICAgICAgICAgICBpZiBtIGFuZCBtLmdyb3VwKDEpLmxvd2VyKCkgbm90IGluIHZvaWQ6CiAgICAgICAgICAgICAgICBsY2wgKz0gMTsgdG1wID0gdG1wW20uZW5kKCk6XS5sc3RyaXAoKQogICAgICAgICAgICBlbHNlOgogICAgICAgICAgICAgICAgYnJlYWsKICAgICAgICBvdXQuYXBwZW5kKCcgJyAqIChoYiArIG1heCgwLCBobCAtIGxjbCkgKiA0KSArIHMpCiAgICAgICAgbmQgPSAwCiAgICAgICAgZm9yIG0gaW4gdHJlLmZpbmRpdGVyKHMpOgogICAgICAgICAgICBpYywgdG4sIGF0ID0gbS5ncm91cCgxKSA9PSAnLycsIG0uZ3JvdXAoMikubG93ZXIoKSwgbS5ncm91cCgzKQogICAgICAgICAgICBpZiBub3QgKGF0LnJzdHJpcCgpLmVuZHN3aXRoKCcvJykgb3IgdG4gaW4gdm9pZCk6CiAgICAgICAgICAgICAgICBuZCArPSAoLTEgaWYgaWMgZWxzZSAxKQogICAgICAgIGhsID0gbWF4KDAsIGhsICsgbmQpCiAgICAgICAgaWYgKGxvdy5zdGFydHN3aXRoKCc8c2NyaXB0Jykgb3IgbG93LnN0YXJ0c3dpdGgoJzxzdHlsZScpKSBhbmQgJzwvc2NyaXB0Picgbm90IGluIGxvdyBhbmQgJzwvc3R5bGU+JyBub3QgaW4gbG93OgogICAgICAgICAgICBpbnMgPSBUcnVlOyBqbCA9IDAKICAgICAgICBjb250aW51ZQoKICAgIGlmIGluX3NxOgogICAgICAgIHJlbCA9IG1heCgwLCAobGVuKHJhdykgLSBsZW4ocmF3LmxzdHJpcCgnICcpKSkgLSBzcV9vcmlnKQogICAgICAgIG91dC5hcHBlbmQoJyAnICogKHNxX3RndCArIHJlbCkgKyBzKQogICAgICAgIGlmIHMuY291bnQoIiciKSAlIDIgPT0gMToKICAgICAgICAgICAgaW5fc3EgPSBGYWxzZQogICAgICAgIGNvbnRpbnVlCgogICAgY3MgPSByZS5zdWIocicoXnxccyspIy4qJCcsICcnLCBzKS5zdHJpcCgpCiAgICBpZiBub3QgcHJldl9icyBhbmQgcmUubWF0Y2gocideKH18KGZpfGRvbmV8ZXNhY3xlbHNlfGVsaWYpXGIpJywgY3MpOgogICAgICAgIGJsID0gbWF4KDAsIGJsIC0gMSkKCiAgICBjdXJfYiA9IGJhc2UgKyBibCAqIDQgKyAoNCBpZiBwcmV2X2JzIGVsc2UgMCkKICAgIG91dC5hcHBlbmQoJyAnICogY3VyX2IgKyBzKQoKICAgIGlmIHMucmVwbGFjZSgiXFwnIiwgIiIpLmNvdW50KCInIikgJSAyID09IDE6CiAgICAgICAgaW5fc3EgPSBUcnVlOyBzcV9vcmlnID0gbGVuKHJhdykgLSBsZW4ocmF3LmxzdHJpcCgnICcpKTsgc3FfdGd0ID0gY3VyX2I7IHByZXZfYnMgPSBGYWxzZQogICAgICAgIGNvbnRpbnVlCgogICAgaWYgbm90IHByZXZfYnM6CiAgICAgICAgaWYgY3MuZW5kc3dpdGgoJ3snKSBvciByZS5zZWFyY2gocicoXnw7fFxzKSh0aGVufGRvKSQnLCBjcykgb3IgcmUubWF0Y2gocideY2FzZVxiLipcYmluJCcsIGNzKSBvciByZS5tYXRjaChyJ14oZWxzZXxlbGlmKVxiJywgY3MpOgogICAgICAgICAgICBibCArPSAxCgogICAgcHJldl9icyA9IGNzLmVuZHN3aXRoKCdcXCcpCgpzeXMuc3Rkb3V0LndyaXRlKCdcbicuam9pbihvdXQpICsgJ1xuJykK'
 
 function! s:FormatBlockRange() range abort
     if !executable('python3')
         echohl ErrorMsg | echo '[FormatBlock] python3 not found' | echohl None
         return
     endif
-    let l:tmp_py = tempname() . '.py'
-    call writefile(s:py_fmt_lines, l:tmp_py)
     let l:lines = getline(a:firstline, a:lastline)
-    let l:out = systemlist('python3 ' . shellescape(l:tmp_py), join(l:lines, "\n") . "\n")
-    call delete(l:tmp_py)
+    let l:cmd = 'python3 -c "import base64; exec(base64.b64decode(''' . s:py_fmt_b64 . '''))"'
+    let l:out = systemlist(l:cmd, join(l:lines, "\n") . "\n")
     silent! redraw!
     if v:shell_error == 0 && len(l:out) == len(l:lines)
         call setline(a:firstline, map(l:out, 'substitute(v:val, "\t", "    ", "g")'))
@@ -649,3 +602,29 @@ augroup LegacySession
     autocmd VimLeavePre * if !empty(filter(range(1, bufnr('$')), 'buflisted(v:val) && !empty(bufname(v:val))')) | execute 'silent! mksession! ' . fnameescape(s:SessFile()) | endif
     autocmd VimEnter * nested if argc() == 0 && filereadable(s:SessFile()) | execute 'silent! source ' . fnameescape(s:SessFile()) | endif
 augroup END
+
+" Toggle line numbers (<Space>n) for clean mouse selection without enabling terminal mouse protocols
+nnoremap <silent> <leader>n :setlocal number!<CR>
+
+" Auto-detect fast paste in Insert mode for Vim 7.4 (prevents staircase indentation without F2)
+if has('reltime')
+    let s:last_ins_time = reltime()
+    function! s:CheckFastPaste() abort
+        let l:now = reltime()
+        let l:diff = reltimefloat(reltime(s:last_ins_time, l:now))
+        let s:last_ins_time = l:now
+        if l:diff < 0.015 && !&paste
+            setlocal paste
+            augroup AutoPasteReset
+                autocmd!
+                autocmd CursorHoldI,InsertLeave <buffer> setlocal nopaste | autocmd! AutoPasteReset
+            augroup END
+        endif
+    endfunction
+    augroup SmartAutoPaste
+        autocmd!
+        autocmd InsertEnter * let s:last_ins_time = reltime()
+        autocmd InsertCharPre * call <SID>CheckFastPaste()
+    augroup END
+endif
+

@@ -84,5 +84,6 @@ chmod +x install_nvim_legacy.sh && ./install_nvim_legacy.sh
 | `Space + f` | Normal / Visual | Both | Format whole Shell script (`shfmt`) or selected Bash/HTML/JS/CSS block |
 | `Space + I` | Normal | Neovim | Cycle active dashed indent guide warm colors & auto-save |
 | `Space + e` | Normal | Both | Toggle file explorer (`Lexplore`) |
+| `Space + n` | Normal | Classic Vim | Toggle line numbers (`:setlocal number!`) for clean mouse copying |
 | `Space + y` / `Space + p` | Normal / Visual | Both | Yank / Paste using system clipboard |
 | `Space + R` | Normal | Both | Hot-reload config without restarting |
