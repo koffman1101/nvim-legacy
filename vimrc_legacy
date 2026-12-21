@@ -1,0 +1,651 @@
+" ============================================================================
+" vimrc_legacy - Zero-Dependency Classic Vim Configuration (Vim 7.4 / 8.x / 9.x)
+" Drop-in single file: cp vimrc_legacy ~/.vimrc
+" ============================================================================
+set nocompatible
+syntax on
+filetype plugin indent on
+runtime! macros/matchit.vim
+
+" 1. Terminal Compatibility & 256-Color Habamax-Style Dark Theme
+set t_Co=256
+set background=dark
+set ttimeoutlen=50
+set t_RV=
+set t_u7=
+set timeoutlen=1000
+set encoding=utf-8
+set fileencodings=utf-8,gbk,gb2312,latin1
+try
+    colorscheme desert
+catch
+    colorscheme default
+endtry
+let v:errmsg = ''
+
+let g:c_gnu = 1
+let g:c_functions = 1
+let g:c_syntax_for_h = 1
+
+function! s:SetColors() abort
+    hi LineNr ctermfg=74 ctermbg=NONE
+    hi CursorLineNr ctermfg=214 ctermbg=NONE cterm=bold
+    hi Function ctermfg=229 cterm=bold
+    hi Identifier ctermfg=150
+    silent! syntax match cCustomFunc /\<[a-zA-Z_][a-zA-Z0-9_]*\>\s*(/me=e-1 containedin=ALLBUT,cComment,cCommentL,cString,cPreProc,javaScriptStringD,javaScriptStringS,javaScriptComment,javaScriptLineComment,htmlString,htmlComment,shDoubleQuote,shSingleQuote,shComment
+    hi def link cCustomFunc Function
+endfunction
+call s:SetColors()
+augroup LegacyColors
+    autocmd!
+    autocmd ColorScheme,FileType,BufReadPost * call s:SetColors()
+augroup END
+
+" 2. Line Numbers, 4-Space Indentation & Classic Ergonomics
+set number
+set norelativenumber
+set tabstop=4
+set shiftwidth=4
+set softtabstop=4
+set expandtab
+set autoindent
+set smartindent
+set ignorecase
+set smartcase
+set hlsearch
+set incsearch
+set wildmenu
+set wildmode=longest:full,full
+if v:version >= 802 && exists('+wildoptions') | set wildoptions=pum | endif
+set shortmess+=A
+set path+=.,./include,./lib,./executive
+set wildignore+=*.o,*.d,*.so,*.a,.svn/*,.git/*
+set backspace=indent,eol,start
+set laststatus=2
+set statusline=\ %f\ %m\ %r\ \ \|\ \ [Space+Space:\ :Find]\ [Space+/:\ :Grep]\ [Space+o:\ Outline]\ [gd:\ Def]\ [Space+d:\ FuzzyDef]\ \ %=\ %y\ \ %l:%c\ \ %p%%\ 
+
+let mapleader = " "
+nnoremap <Space> <Nop>
+xnoremap <Space> <Nop>
+
+" Prevent auto-inserting comment leaders on Enter / o / O
+augroup NoAutoComment
+    autocmd!
+    autocmd FileType,BufEnter,InsertEnter * setlocal formatoptions-=r formatoptions-=o
+augroup END
+
+" 3. Core Keybindings & Netrw Explorer
+inoremap jk <Esc>
+nnoremap <C-s> :w<CR>
+inoremap <C-s> <Esc>:w<CR>
+vnoremap <C-s> <Esc>:w<CR>
+
+nnoremap <leader>R :source $MYVIMRC \| silent! e \| echo "[Config] Reloaded ~/.vimrc!"<CR>
+nnoremap <leader>y "+y
+vnoremap <leader>y "+y
+nnoremap <leader>Y "+Y
+nnoremap <leader>p "+p
+vnoremap <leader>p "+p
+nnoremap <leader>P "+P
+
+let g:netrw_banner = 0
+let g:netrw_liststyle = 3
+let g:netrw_winsize = 25
+nnoremap <leader>e :Lexplore<CR>
+
+" 4. Multi-Word Fuzzy File Finder (:Find / Space+Space) & Fast Grep (:Grep / Space+/)
+function! s:FastFindFiles(arglead, cmdline, cursorpos) abort
+    let l:raw = substitute(a:cmdline, '^\s*Find\s\+', '', '')
+    let l:words = split(tolower(l:raw))
+    if executable('rg')
+        let l:files = systemlist('rg --files --hidden --max-depth 10 -g "!toolchains" -g "!output" -g "!.svn" -g "!.git" -g "!*.o" -g "!*.d" -g "!*.so" -g "!*.a"')
+    else
+        let l:files = systemlist('find -P . -maxdepth 8 -not -path "./toolchains*" -not -path "./output*" -not -path "*/.svn*" -not -path "*/.git*" -not -name "*.o" -not -name "*.d" -type f')
+    endif
+    let l:scored = []
+    for l:f in l:files
+        let l:clean = substitute(l:f, '^\./', '', '')
+        let l:lclean = tolower(l:clean)
+        let l:ok = 1
+        let l:last_pos = -1
+        let l:in_order = 1
+        for l:w in l:words
+            let l:idx = stridx(l:lclean, l:w)
+            if l:idx < 0
+                let l:ok = 0
+                break
+            endif
+            if l:idx < l:last_pos
+                let l:in_order = 0
+            endif
+            let l:last_pos = l:idx
+        endfor
+        if l:ok
+            let l:fname = fnamemodify(l:lclean, ':t')
+            let l:score = 1000 - strlen(l:clean)
+            for l:w in l:words
+                if stridx(l:fname, l:w) >= 0
+                    let l:score += 600
+                endif
+            endfor
+            if l:in_order
+                let l:score += 200
+            endif
+            call add(l:scored, {'path': l:clean, 'score': l:score})
+        endif
+    endfor
+    call sort(l:scored, 's:CompareScore')
+    return map(l:scored[0:49], 'v:val.path')
+endfunction
+
+function! s:CompareScore(a, b) abort
+    return a:b.score - a:a.score
+endfunction
+
+command! -nargs=* -complete=customlist,s:FastFindFiles Find call s:ExecFind(<q-args>)
+let s:find_list = []
+function! s:OpenFindPick() abort
+    let l:idx = line('.') - 1
+    if l:idx < 0 || l:idx >= len(s:find_list) | return | endif
+    let l:target = s:find_list[l:idx]
+    close
+    execute 'edit ' . fnameescape(l:target)
+endfunction
+
+function! s:ExecFind(args) abort
+    if empty(a:args) | return | endif
+    let l:parts = split(a:args)
+    let l:target = l:parts[-1]
+    if filereadable(l:target)
+        execute 'edit ' . fnameescape(l:target)
+        return
+    endif
+    let l:matches = s:FastFindFiles('', 'Find ' . a:args, 0)
+    if empty(l:matches)
+        echohl WarningMsg | echo '[Find] No files matched: ' . a:args | echohl None
+        return
+    endif
+    if len(l:matches) == 1
+        execute 'edit ' . fnameescape(l:matches[0])
+        return
+    endif
+    let s:find_list = l:matches
+    let l:h = min([12, len(l:matches)])
+    execute 'botright ' . l:h . 'new'
+    setlocal buftype=nofile bufhidden=wipe noswapfile nonumber norelativenumber nowrap cursorline
+    hi FindBar ctermfg=244 ctermbg=235 cterm=NONE
+    setlocal statusline=%#FindBar#\ ──\ Find\ Results\ ─────────────────────────────────────────────────────────
+    hi CursorLine ctermfg=255 ctermbg=24 cterm=bold
+    call setline(1, l:matches)
+    setlocal nomodifiable
+    nnoremap <buffer> <silent> <CR> :call <SID>OpenFindPick()<CR>
+    nnoremap <buffer> <silent> o :call <SID>OpenFindPick()<CR>
+    nnoremap <buffer> <silent> q :close<CR>
+    nnoremap <buffer> <silent> <Esc> :close<CR>
+    echo '[Find] ' . len(l:matches) . ' matches'
+endfunction
+nnoremap <leader><space> :Find 
+
+command! -nargs=+ Grep call s:ExecGrep(<q-args>)
+function! s:ExecGrep(q) abort
+    if executable('rg')
+        let l:lines = systemlist('rg --vimgrep --smart-case --max-columns 300 -g "!toolchains" -g "!output" -g "!.svn" -g "!.git" -g "!*.o" -g "!*.d" -g "!tags" ' . shellescape(a:q))
+    else
+        let l:lines = systemlist('grep -rnI --exclude-dir=toolchains --exclude-dir=output --exclude-dir=.svn --exclude-dir=.git --exclude=tags ' . shellescape(a:q) . ' .')
+    endif
+    if empty(l:lines)
+        echohl WarningMsg | echo '[Grep] No matches found for: ' . a:q | echohl None
+        return
+    endif
+    call setqflist([], ' ', {'title': 'Grep: ' . a:q, 'lines': l:lines[0:299]})
+    copen
+endfunction
+nnoremap <leader>/ :Grep 
+
+" 5. Shebang-Aware Shell Script Indexing (Skips leading comments & excludes .log/.txt)
+let s:sh_files_cache = []
+let s:sh_cache_ready = 0
+let s:non_code_glob = '!*.{log,txt,md,csv,json,xml,yaml,yml,bak,bak*,orig,swp,tmp,out}'
+let s:type_map = {'sh': 'sh', 'bash': 'sh', 'zsh': 'sh', 'cpp': 'cpp', 'c': 'c', 'python': 'py', 'lua': 'lua', 'rust': 'rust', 'go': 'go'}
+
+function! s:GetShFiles(force) abort
+    if s:sh_cache_ready && !a:force
+        return s:sh_files_cache
+    endif
+    let l:files = []
+    let l:seen = {}
+    if executable('rg')
+        let l:cands = systemlist('rg -l -g ' . shellescape(s:non_code_glob) . ' ' . shellescape('^#!\s*/.*\b(sh|bash|zsh|ash|dash)\b'))
+        for l:f in l:cands
+            if empty(l:f) || has_key(l:seen, l:f) || !filereadable(l:f) | continue | endif
+            for l:line in readfile(l:f, '', 50)
+                if l:line =~# '^\s*$'
+                    continue
+                elseif l:line =~# '^\s*#!'
+                    if l:line =~# '^\s*#!\s*/.*\(sh\|bash\|zsh\|ash\|dash\)\>'
+                        let l:seen[l:f] = 1
+                        call add(l:files, l:f)
+                    endif
+                    break
+                elseif l:line =~# '^\s*#'
+                    continue
+                else
+                    break
+                endif
+            endfor
+        endfor
+        for l:f in systemlist('rg --files -t sh')
+            if !empty(l:f) && !has_key(l:seen, l:f)
+                let l:seen[l:f] = 1
+                call add(l:files, l:f)
+            endif
+        endfor
+    endif
+    let s:sh_files_cache = l:files
+    let s:sh_cache_ready = 1
+    return l:files
+endfunction
+
+command! RefreshShFiles echo '[RefreshShFiles] Indexed ' . len(s:GetShFiles(1)) . ' shell scripts'
+
+function! s:RunRgScoped(pattern, is_sh, rg_type) abort
+    if !executable('rg')
+        return systemlist('grep -rnE --exclude-dir=.svn --exclude-dir=.git --exclude="*.o" --exclude="*.log" ' . shellescape(a:pattern) . ' .')
+    endif
+    let l:cmd = 'rg --vimgrep --smart-case -g ' . shellescape(s:non_code_glob)
+    if a:is_sh
+        let l:sh_list = s:GetShFiles(0)
+        if !empty(l:sh_list)
+            let l:quoted = map(copy(l:sh_list), 'shellescape(v:val)')
+            return systemlist(l:cmd . ' ' . shellescape(a:pattern) . ' ' . join(l:quoted, ' '))
+        endif
+        let l:cmd .= ' -t sh'
+    elseif !empty(a:rg_type)
+        let l:cmd .= ' -t ' . shellescape(a:rg_type)
+    endif
+    return systemlist(l:cmd . ' ' . shellescape(a:pattern))
+endfunction
+
+function! s:SmartGoToDef() abort
+    let l:word = expand('<cword>')
+    if empty(l:word) | return | endif
+    let l:bft = &filetype
+    let l:rg_type = get(s:type_map, l:bft, '')
+    let l:is_sh = (l:bft ==# 'sh' || l:bft ==# 'bash' || l:bft ==# 'zsh' || l:rg_type ==# 'sh')
+    if l:is_sh
+        let l:pat = '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+|declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?)?' . l:word . '[[:space:]]*=|^[[:space:]]*function[[:space:]]+' . l:word . '\b|^[[:space:]]*' . l:word . '[[:space:]]*\([[:space:]]*\)'
+    else
+        let l:pat = '\b' . l:word . '\b'
+    endif
+    let l:out = filter(s:RunRgScoped(l:pat, l:is_sh, l:rg_type), 'matchstr(v:val, "^[^:]*:\\d\\+:\\d\\+:\\zs.*") !~# "^\\s*#"')
+    if empty(l:out)
+        echohl WarningMsg | echo 'No definition found for: ' . l:word | echohl None
+        return
+    endif
+    call setqflist([], ' ', {'title': 'Definition of ' . l:word, 'lines': l:out})
+    if len(l:out) == 1 | cc 1 | else | copen | endif
+endfunction
+nnoremap <silent> gd :call <SID>SmartGoToDef()<CR>
+
+function! s:FuzzyJumpDef() abort
+    let l:ft = empty(&filetype) ? 'all' : &filetype
+    let l:raw = substitute(input('Jump to Def [' . l:ft . ']: '), '^\s\+\|\s\+$', '', 'g')
+    if empty(l:raw) | return | endif
+    let l:parts = map(split(l:raw), 'escape(v:val, "\\.^$*+?()[]{}|")')
+    let l:sym_pat = join(l:parts, '[[:alnum:]_]*')
+    let l:bft = &filetype
+    let l:rg_type = get(s:type_map, l:bft, '')
+    let l:is_sh = (l:bft ==# 'sh' || l:bft ==# 'bash' || l:bft ==# 'zsh' || l:rg_type ==# 'sh')
+    if l:is_sh
+        let l:pat = '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+|declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?)?[[:alnum:]_]*' . l:sym_pat . '[[:alnum:]_]*[[:space:]]*=|^[[:space:]]*function[[:space:]]+[[:alnum:]_]*' . l:sym_pat . '[[:alnum:]_]*\b|^[[:space:]]*[[:alnum:]_]*' . l:sym_pat . '[[:alnum:]_]*[[:space:]]*\([[:space:]]*\)'
+    else
+        let l:pat = '\b[[:alnum:]_]*' . l:sym_pat . '[[:alnum:]_]*\b'
+    endif
+    let l:out = filter(s:RunRgScoped(l:pat, l:is_sh, l:rg_type), 'matchstr(v:val, "^[^:]*:\\d\\+:\\d\\+:\\zs.*") !~# "^\\s*#"')
+    if empty(l:out)
+        echohl WarningMsg | echo 'No definition found for: ' . l:raw | echohl None
+        return
+    endif
+    call setqflist([], ' ', {'title': 'Definition of ' . l:raw, 'lines': l:out})
+    if len(l:out) == 1 | cc 1 | else | copen | endif
+endfunction
+nnoremap <silent> <leader>d :call <SID>FuzzyJumpDef()<CR>
+
+function! s:SmartGoToRefs() abort
+    let l:word = expand('<cword>')
+    if empty(l:word) | return | endif
+    let l:bft = &filetype
+    let l:rg_type = get(s:type_map, l:bft, '')
+    let l:is_sh = (l:bft ==# 'sh' || l:bft ==# 'bash' || l:bft ==# 'zsh' || l:rg_type ==# 'sh')
+    let l:out = s:RunRgScoped('\b' . l:word . '\b', l:is_sh, l:rg_type)
+    let l:filtered = []
+    for l:line in l:out
+        let l:txt = matchstr(l:line, '^[^:]*:\d\+:\d\+:\zs.*')
+        if l:is_sh && l:txt =~# '^\s*\(#\|export\s\+' . l:word . '\s*=\|export\s\+-[a-zA-Z]*f[a-zA-Z]*\s\+' . l:word . '\>\|local\s\+' . l:word . '\s*=\|readonly\s\+' . l:word . '\s*=\|declare\s\+[^=]*\s\+' . l:word . '\s*=\|' . l:word . '\s*=\|function\s\+' . l:word . '\>\|' . l:word . '\s*(\s*)\)'
+            continue
+        endif
+        call add(l:filtered, l:line)
+    endfor
+    if empty(l:filtered)
+        echohl WarningMsg | echo 'No usages found for: ' . l:word | echohl None
+        return
+    endif
+    call setqflist([], ' ', {'title': 'Usages of ' . l:word . ' (no defs)', 'lines': l:filtered})
+    if len(l:filtered) == 1 | cc 1 | else | copen | endif
+endfunction
+nnoremap <silent> gr :call <SID>SmartGoToRefs()<CR>
+
+function! s:LiveGrepSameType() abort
+    let l:bft = &filetype
+    let l:rg_type = get(s:type_map, l:bft, '')
+    let l:is_sh = (l:bft ==# 'sh' || l:bft ==# 'bash' || l:bft ==# 'zsh' || l:rg_type ==# 'sh')
+    let l:q = input('Grep [' . (empty(l:rg_type) ? 'all' : l:rg_type) . ']: ')
+    if empty(l:q) | return | endif
+    let l:out = s:RunRgScoped(l:q, l:is_sh, l:rg_type)
+    if empty(l:out)
+        echohl WarningMsg | echo 'No matches for: ' . l:q | echohl None
+        return
+    endif
+    call setqflist([], ' ', {'title': 'Grep: ' . l:q, 'lines': l:out})
+    copen
+endfunction
+nnoremap <silent> <leader>g :call <SID>LiveGrepSameType()<CR>
+
+" 6. In-Place Global (*) & Function-Scoped (gl) Symbol Highlighting
+let s:user_hl_id = -1
+function! s:ClearSymbolHl() abort
+    if s:user_hl_id != -1
+        silent! call matchdelete(s:user_hl_id)
+        let s:user_hl_id = -1
+    endif
+    nohlsearch
+endfunction
+
+function! s:ApplySymbolHl(pat) abort
+    call s:ClearSymbolHl()
+    let @/ = a:pat
+    let s:user_hl_id = matchadd('Search', a:pat)
+    set hlsearch
+endfunction
+
+nnoremap <silent> * :call <SID>ApplySymbolHl('\<' . escape(expand('<cword>'), '\/') . '\>')<CR>
+nnoremap <silent> <Esc> :call <SID>ClearSymbolHl()<CR>
+
+function! s:HighlightLocalScope() abort
+    let l:word = expand('<cword>')
+    if empty(l:word) | return | endif
+    let l:cur = line('.')
+    let l:total = line('$')
+    let l:start = 1
+    let l:end = l:total
+    for l:l in range(l:cur, 1, -1)
+        if getline(l:l) =~# '^\s*\(function\s\+[a-zA-Z0-9_]\+\|[a-zA-Z0-9_]\+\s*(\s*)\s*{\?\)'
+            let l:start = l:l
+            break
+        endif
+    endfor
+    if l:start > 1
+        for l:l in range(l:start + 1, l:total)
+            if getline(l:l) =~# '^\s*}\s*$'
+                let l:end = l:l
+                break
+            endif
+        endfor
+    endif
+    let l:pat = printf('\%%>%dl\%%<%dl\<%s\>', max([0, l:start - 1]), l:end + 1, escape(l:word, '\/'))
+    call s:ApplySymbolHl(l:pat)
+endfunction
+nnoremap <silent> gl :call <SID>HighlightLocalScope()<CR>
+
+" 7. Left Taglist-Style Symbol Outline Sidebar (<Space>o)
+let s:outline_buf = -1
+let s:outline_entries = []
+let s:target_code_win = -1
+
+function! s:JumpOutlineSym(keep_focus) abort
+    let l:row = line('.') - 1
+    if l:row < 0 || l:row >= len(s:outline_entries) | return | endif
+    let l:item = s:outline_entries[l:row]
+    if empty(l:item) | return | endif
+    if win_id2win(s:target_code_win) > 0
+        call win_gotoid(s:target_code_win)
+        call cursor(l:item.lnum, 1)
+        normal! zz
+        if a:keep_focus
+            let l:owin = bufwinnr(s:outline_buf)
+            if l:owin > 0 | execute l:owin . 'wincmd w' | endif
+        endif
+    endif
+endfunction
+
+function! s:ToggleOutlineSidebar() abort
+    let l:owin = bufwinnr(s:outline_buf)
+    if l:owin > 0
+        execute l:owin . 'wincmd c'
+        return
+    endif
+    let s:target_code_win = win_getid()
+    let l:fname = expand('%:t')
+    let l:ft = &filetype
+    let l:lines = getline(1, '$')
+    let l:entries = []
+    let l:brace = 0
+    let l:in_heredoc = 0
+    let l:in_fence = 0
+
+    for l:idx in range(len(l:lines))
+        let l:lnum = l:idx + 1
+        let l:line = l:lines[l:idx]
+        if l:ft ==# 'c' || l:ft ==# 'cpp' || l:ft ==# 'objc' || l:ft ==# 'objcpp'
+            let l:clean = substitute(substitute(l:line, '//.*$', '', ''), '/\*.\{-}\*/', '', 'g')
+            if l:clean =~# '^\s*#\s*define\s\+[a-zA-Z_][a-zA-Z0-9_]*'
+                let l:mac = matchstr(l:clean, '^\s*#\s*define\s\+\zs[a-zA-Z_][a-zA-Z0-9_]*')
+                call add(l:entries, {'lnum': l:lnum, 'label': '[macro] ' . l:mac})
+            elseif l:brace == 0
+                if l:clean =~# '^\s*\(typedef\s\+\)\?\(struct\|enum\)\s\+[a-zA-Z_][a-zA-Z0-9_]*'
+                    let l:kind = matchstr(l:clean, '\(struct\|enum\)')
+                    let l:name = matchstr(l:clean, '\(struct\|enum\)\s\+\zs[a-zA-Z_][a-zA-Z0-9_]*')
+                    call add(l:entries, {'lnum': l:lnum, 'label': '[' . l:kind . '] ' . l:name})
+                elseif l:clean !~# '^\s*\(#\|typedef\)' && l:clean =~# '^\s*[a-zA-Z_][a-zA-Z0-9_\s\*]\+\s*('
+                    let l:fn = matchstr(l:clean, '\zs[a-zA-Z_][a-zA-Z0-9_]*\ze\s*(')
+                    if !empty(l:fn) && l:fn !~# '^\(if\|while\|for\|switch\|return\|sizeof\)$'
+                        call add(l:entries, {'lnum': l:lnum, 'label': '[fn] ' . l:fn . '()'})
+                    endif
+                elseif l:clean !~# '^\s*\(#\|typedef\)' && l:clean !~# '(' && l:clean =~# ';\s*$'
+                    let l:decl = substitute(substitute(l:clean, '=.*$', '', ''), '\[[^\]]*\]', '', 'g')
+                    let l:gvar = matchstr(l:decl, '\zs[a-zA-Z_][a-zA-Z0-9_]*\ze\s*;')
+                    if !empty(l:gvar) && l:gvar !~# '^\(struct\|enum\|union\)$'
+                        call add(l:entries, {'lnum': l:lnum, 'label': '[var] ' . l:gvar})
+                    endif
+                endif
+            endif
+            let l:brace += len(substitute(l:clean, '[^{]', '', 'g')) - len(substitute(l:clean, '[^}]', '', 'g'))
+            if l:brace < 0 | let l:brace = 0 | endif
+        elseif l:ft ==# 'markdown'
+            if l:line =~# '^\s*\(```\|~~~\)'
+                let l:in_fence = !l:in_fence
+            elseif !l:in_fence && l:line =~# '^#\{1,6\}\s\+'
+                let l:h = matchstr(l:line, '^#\{1,6\}')
+                let l:t = matchstr(l:line, '^#\{1,6\}\s\+\zs.*')
+                call add(l:entries, {'lnum': l:lnum, 'label': repeat('  ', len(l:h) - 1) . l:h . ' ' . l:t})
+            endif
+        else
+            if l:line =~# '<<-\?\s*[''"]\?EOF[''"]\?' | let l:in_heredoc = 1
+            elseif l:line =~# '^\s*EOF\s*$' | let l:in_heredoc = 0 | endif
+            if !l:in_heredoc
+                if l:line =~# '^\s*function\s\+[a-zA-Z_][a-zA-Z0-9_]*'
+                    let l:fn = matchstr(l:line, '^\s*function\s\+\zs[a-zA-Z_][a-zA-Z0-9_]*')
+                    call add(l:entries, {'lnum': l:lnum, 'label': '[fn] ' . l:fn . '()'})
+                elseif l:line =~# '^\s*[a-zA-Z_][a-zA-Z0-9_]*\s*(\s*)\s*{\?'
+                    let l:fn = matchstr(l:line, '^\s*\zs[a-zA-Z_][a-zA-Z0-9_]*')
+                    if l:fn !~# '^\(if\|while\|for\|switch\)$'
+                        call add(l:entries, {'lnum': l:lnum, 'label': '[fn] ' . l:fn . '()'})
+                    endif
+                elseif l:line =~# '^\s*\(export\s\+\)\?[a-zA-Z_][a-zA-Z0-9_]*='
+                    let l:v = matchstr(l:line, '^\s*\(export\s\+\)\?\zs[a-zA-Z_][a-zA-Z0-9_]*')
+                    call add(l:entries, {'lnum': l:lnum, 'label': '[var] ' . l:v})
+                endif
+            elseif l:line =~# '^\s*\(async\s\+\)\?function\s\+[a-zA-Z_][a-zA-Z0-9_]*\s*('
+                let l:fn = matchstr(l:line, 'function\s\+\zs[a-zA-Z_][a-zA-Z0-9_]*')
+                call add(l:entries, {'lnum': l:lnum, 'label': '[fn] ' . l:fn . '()'})
+            elseif l:line =~# '^\s*\(const\|let\|var\)\s\+[a-zA-Z_][a-zA-Z0-9_]*'
+                let l:v = matchstr(l:line, '^\s*\(const\|let\|var\)\s\+\zs[a-zA-Z_][a-zA-Z0-9_]*')
+                call add(l:entries, {'lnum': l:lnum, 'label': '[var] ' . l:v})
+            endif
+        endif
+    endfor
+
+    if empty(l:entries)
+        echo '[Taglist] No symbols found.'
+        return
+    endif
+
+    topleft 32vnew
+    setlocal buftype=nofile bufhidden=hide noswapfile nonumber norelativenumber nowrap cursorline winfixwidth
+    setlocal statusline=\ [Symbol\ Outline]\ \ (Enter:\ Jump\ \|\ q:\ Close)
+    let s:outline_buf = bufnr('%')
+    hi OutlineTitle ctermfg=214 cterm=bold
+    hi OutlineMacro ctermfg=176 cterm=bold
+    hi OutlineStruct ctermfg=80 cterm=bold
+    hi OutlineFn ctermfg=229 cterm=bold
+    hi OutlineVar ctermfg=150
+    syntax match OutlineTitle /^ \[.*\]$/
+    syntax match OutlineMacro /^\s*\[macro\].*$/
+    syntax match OutlineStruct /^\s*\[\(struct\|enum\)\].*$/
+    syntax match OutlineFn /^\s*\[fn\].*$/
+    syntax match OutlineVar /^\s*\[\(var\|const\)\].*$/
+
+    let l:disp = [' [' . l:fname . ']', repeat('-', 30)]
+    let s:outline_entries = [{}, {}]
+    for l:e in l:entries
+        call add(l:disp, l:e.label)
+        call add(s:outline_entries, l:e)
+    endfor
+    call setline(1, l:disp)
+    setlocal nomodifiable
+
+    nnoremap <buffer> <silent> <CR> :call <SID>JumpOutlineSym(0)<CR>
+    nnoremap <buffer> <silent> o :call <SID>JumpOutlineSym(0)<CR>
+    nnoremap <buffer> <silent> <Space> :call <SID>JumpOutlineSym(1)<CR>
+    nnoremap <buffer> <silent> q :close<CR>
+endfunction
+nnoremap <silent> <leader>o :call <SID>ToggleOutlineSidebar()<CR>
+
+" 8. Shell Indentation, shfmt (<leader>f), Embedded Block Formatter, Session & Checktime
+let g:sh_indent_case_labels = 0
+augroup ShellAndChecktime
+    autocmd!
+    autocmd FileType sh,bash,zsh setlocal shiftwidth=4 tabstop=4 softtabstop=4 expandtab equalprg=
+    if executable('shfmt')
+        autocmd FileType sh,bash,zsh nnoremap <buffer> <silent> <leader>f :let s:v=winsaveview() \| %!shfmt -i 4 -ci \| call winrestview(s:v)<CR>
+    endif
+    autocmd FocusGained,BufEnter,CursorHold,CursorHoldI * if mode() != 'c' | checktime | endif
+augroup END
+
+" Format visual selection of mixed Bash / HTML / JS / CSS via python3
+let s:py_fmt_lines = [
+\ 'import sys, re',
+\ 'void = {"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}',
+\ 'marks = {"EOF", "HTML", "WEB", "EOT", "END"}',
+\ 'lines = sys.stdin.read().splitlines()',
+\ 'if not lines: sys.exit(0)',
+\ 'base = next((len(l) - len(l.lstrip(" ")) for l in lines if l.strip()), 0)',
+\ 'is_html = next((l.strip().startswith("<") for l in lines if l.strip()), False)',
+\ 'inh = is_html; ins = False; in_sq = False; sq_orig = 0; sq_tgt = 0; prev_bs = False',
+\ 'bl = 0; hl = 0; jl = 0; out = []',
+\ 'tre = re.compile(r"<(/?)([a-zA-Z0-9_-]+)([^>]*)>")',
+\ 'for raw in lines:',
+\ '    s = raw.strip()',
+\ '    if not s:',
+\ '        out.append("")',
+\ '        continue',
+\ '    if not inh and not in_sq and re.search(r"<<-?\\s*[\x27\"]?(EOF|HTML|WEB|EOT|END)[\x27\"]?", s):',
+\ '        if re.match(r"^(}|fi|done|esac|else|elif)\\b", s): bl = max(0, bl - 1)',
+\ '        out.append(" " * (base + bl * 4) + s)',
+\ '        inh = True; hl = 0; ins = False; jl = 0; prev_bs = False',
+\ '        continue',
+\ '    if inh and s in marks:',
+\ '        out.append(s)',
+\ '        inh = False; hl = 0; ins = False; jl = 0',
+\ '        continue',
+\ '    if inh:',
+\ '        hb = base if is_html else (base + bl * 4)',
+\ '        low = s.lower()',
+\ '        if low.startswith("</script") or low.startswith("</style"):',
+\ '            ins = False; jl = 0; hl = max(0, hl - 1)',
+\ '            out.append(" " * (hb + hl * 4) + s)',
+\ '            continue',
+\ '        if ins:',
+\ '            lc = len(re.match(r"^[}\\])]+", s).group(0)) if re.match(r"^[}\\])]+", s) else 0',
+\ '            out.append(" " * (hb + hl * 4 + max(0, jl - lc) * 4) + s)',
+\ '            cj = re.sub(r"//.*$", "", re.sub(r"([\x27\"]).*?\\1", "", s))',
+\ '            jl = max(0, jl + cj.count("{") + cj.count("[") - cj.count("}") - cj.count("]"))',
+\ '            continue',
+\ '        lcl = 0; tmp = s',
+\ '        while True:',
+\ '            m = re.match(r"^</([a-zA-Z0-9_-]+)\\s*>", tmp)',
+\ '            if m and m.group(1).lower() not in void:',
+\ '                lcl += 1; tmp = tmp[m.end():].lstrip()',
+\ '            else:',
+\ '                break',
+\ '        out.append(" " * (hb + max(0, hl - lcl) * 4) + s)',
+\ '        nd = 0',
+\ '        for m in tre.finditer(s):',
+\ '            ic, tn, at = m.group(1) == "/", m.group(2).lower(), m.group(3)',
+\ '            if not (at.rstrip().endswith("/") or tn in void): nd += (-1 if ic else 1)',
+\ '        hl = max(0, hl + nd)',
+\ '        if (low.startswith("<script") or low.startswith("<style")) and "</script>" not in low and "</style>" not in low:',
+\ '            ins = True; jl = 0',
+\ '        continue',
+\ '    if in_sq:',
+\ '        rel = max(0, (len(raw) - len(raw.lstrip(" "))) - sq_orig)',
+\ '        out.append(" " * (sq_tgt + rel) + s)',
+\ '        if s.count("\x27") % 2 == 1: in_sq = False',
+\ '        continue',
+\ '    cs = re.sub(r"#.*$", "", s).strip()',
+\ '    if not prev_bs and re.match(r"^(}|fi|done|esac|else|elif)\\b", cs): bl = max(0, bl - 1)',
+\ '    cur_b = base + bl * 4 + (4 if prev_bs else 0)',
+\ '    out.append(" " * cur_b + s)',
+\ '    if s.replace("\\\x27", "").count("\x27") % 2 == 1:',
+\ '        in_sq = True; sq_orig = len(raw) - len(raw.lstrip(" ")); sq_tgt = cur_b; prev_bs = False',
+\ '        continue',
+\ '    if not prev_bs:',
+\ '        if cs.endswith("{") or re.search(r"(^|;|\\s)(then|do)$", cs) or re.match(r"^case\\b.*\\bin$", cs) or re.match(r"^(else|elif)\\b", cs):',
+\ '            bl += 1',
+\ '    prev_bs = cs.endswith("\\")',
+\ 'sys.stdout.write("\n".join(out) + "\n")'
+\ ]
+
+function! s:FormatBlockRange() range abort
+    if !executable('python3')
+        echohl ErrorMsg | echo '[FormatBlock] python3 not found' | echohl None
+        return
+    endif
+    let l:tmp_py = tempname() . '.py'
+    call writefile(s:py_fmt_lines, l:tmp_py)
+    let l:lines = getline(a:firstline, a:lastline)
+    let l:out = systemlist('python3 ' . shellescape(l:tmp_py), join(l:lines, "\n") . "\n")
+    call delete(l:tmp_py)
+    silent! redraw!
+    if v:shell_error == 0 && len(l:out) == len(l:lines)
+        call setline(a:firstline, map(l:out, 'substitute(v:val, "\t", "    ", "g")'))
+        echo printf('[FormatBlock] Formatted lines %d-%d', a:firstline, a:lastline)
+    else
+        echohl ErrorMsg | echo '[FormatBlock] Failed: ' . join(l:out, ' ') | echohl None
+    endif
+endfunction
+command! -range FormatBlock <line1>,<line2>call <SID>FormatBlockRange()
+xnoremap <silent> <leader>f :FormatBlock<CR>
+
+" Auto-save and restore session per working directory
+let s:sess_dir = expand('~/.vim/sessions')
+if !isdirectory(s:sess_dir) | call mkdir(s:sess_dir, 'p') | endif
+set sessionoptions=buffers,curdir,folds,help,tabpages,winsize,winpos,localoptions
+function! s:SessFile() abort
+    return s:sess_dir . '/' . substitute(getcwd(), '[^a-zA-Z0-9_-]', '_', 'g') . '.vim'
+endfunction
+augroup LegacySession
+    autocmd!
+    autocmd VimLeavePre * if !empty(filter(range(1, bufnr('$')), 'buflisted(v:val) && !empty(bufname(v:val))')) | execute 'silent! mksession! ' . fnameescape(s:SessFile()) | endif
+    autocmd VimEnter * nested if argc() == 0 && filereadable(s:SessFile()) | execute 'silent! source ' . fnameescape(s:SessFile()) | endif
+augroup END

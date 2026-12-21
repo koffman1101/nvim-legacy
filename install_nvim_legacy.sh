@@ -55,11 +55,9 @@ exec /snap/bin/nvim "$@"
 WRAP_EOF
 chmod +x "$HOME/.local/bin/nvim"
 
-grep -q 'export TERM=nvim-256color' "$HOME/.bashrc" 2>/dev/null || echo 'export TERM=nvim-256color' >> "$HOME/.bashrc"
 grep -q 'export PATH="$HOME/.local/bin:$PATH"' "$HOME/.bashrc" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
 sed -i '/alias nvim=/d' "$HOME/.bashrc" 2>/dev/null || true
 
-export TERM=nvim-256color
 export PATH="$HOME/.local/bin:/snap/bin:$PATH"
 hash -r
 
@@ -429,7 +427,7 @@ for raw in lines:
         continue
 
     if not in_heredoc and not in_sq_block and re.search(r'<<-?\s*[\x27\"]?(EOF|HTML|WEB|EOT|END)[\x27\"]?', s):
-        if re.match(r'^(}|fi|done|esac|else|elif)\b', s):
+        if re.match(r'^(}|(fi|done|esac|else|elif)\b)', s):
             bash_lvl = max(0, bash_lvl - 1)
         out.append(' ' * (base_indent + bash_lvl * 4) + s)
         in_heredoc = True
@@ -501,8 +499,8 @@ for raw in lines:
             in_sq_block = False
         continue
 
-    clean_sh = re.sub(r'#.*$', '', s).strip()
-    if not prev_bslash and re.match(r'^(}|fi|done|esac|else|elif)\b', clean_sh):
+    clean_sh = re.sub(r'(^|\s+)#.*$', '', s).strip()
+    if not prev_bslash and re.match(r'^(}|(fi|done|esac|else|elif)\b)', clean_sh):
         bash_lvl = max(0, bash_lvl - 1)
 
     cur_bash_indent = base_indent + bash_lvl * 4 + (4 if prev_bslash else 0)
