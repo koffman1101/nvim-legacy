@@ -99,6 +99,7 @@ vim.opt.wildmode = "longest:full,full"
 vim.opt.path:append({ ".", "./include", "./lib", "./executive" })
 vim.opt.wildignore:append({ "*.o", "*.d", "*.so", "*.a", ".svn/*", ".git/*" })
 vim.g.mapleader = " "
+vim.g.is_bash = 1
 
 -- Transparent terminal background + clear line numbers & function/variable colors
 local function set_colors()
