@@ -3,7 +3,9 @@
 " Drop-in single file: cp vimrc_legacy ~/.vimrc
 " ============================================================================
 set nocompatible
+set noswapfile nobackup nowritebackup
 syntax on
+let g:is_bash = 1
 filetype plugin indent on
 runtime! macros/matchit.vim
 
@@ -14,6 +16,13 @@ set ttimeoutlen=50
 set t_RV=
 set t_u7=
 set t_CR=
+if exists('+keyprotocol') | set keyprotocol= | endif
+if exists('+t_RK') | set t_RK= | endif
+for s:topt in ['t_TI', 't_TE', 't_RS', 't_SH', 't_RC', 't_8f', 't_8b', 't_RF', 't_RB', 't_SC', 't_EC']
+    if exists('+' . s:topt)
+        execute 'set ' . s:topt . '='
+    endif
+endfor
 
 set timeoutlen=1000
 set encoding=utf-8
@@ -87,10 +96,7 @@ vnoremap <C-s> <Esc>:w<CR>
 
 nnoremap <leader>R :source $MYVIMRC \| silent! e \| echo "[Config] Reloaded ~/.vimrc!"<CR>
 nnoremap <leader>y "+y
-vnoremap <leader>y "+y
 nnoremap <leader>Y "+Y
-nnoremap <leader>p "+p
-vnoremap <leader>p "+p
 nnoremap <leader>P "+P
 
 let g:netrw_banner = 0
@@ -281,8 +287,12 @@ function! s:SmartGoToDef() abort
     let l:is_sh = (l:bft ==# 'sh' || l:bft ==# 'bash' || l:bft ==# 'zsh' || l:rg_type ==# 'sh')
     if l:is_sh
         let l:pat = '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+|declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?)?' . l:word . '[[:space:]]*=|^[[:space:]]*function[[:space:]]+' . l:word . '\b|^[[:space:]]*' . l:word . '[[:space:]]*\([[:space:]]*\)'
+    elseif l:bft ==# 'c' || l:bft ==# 'cpp' || l:bft ==# 'objc' || l:bft ==# 'objcpp'
+        let l:pat = '^[[:space:]]*#[[:space:]]*define[[:space:]]+' . l:word . '\b|^[[:space:]]*(typedef[[:space:]]+)?(struct|enum|union)[[:space:]]+' . l:word . '\b|^[a-zA-Z_][a-zA-Z0-9_[:space:]\*]+[[:space:]]+\*?' . l:word . '[[:space:]]*\([^;]*$'
+    elseif l:bft ==# 'python'
+        let l:pat = '^[[:space:]]*(async[[:space:]]+)?(def|class)[[:space:]]+' . l:word . '\b'
     else
-        let l:pat = '\b' . l:word . '\b'
+        let l:pat = '^[[:space:]]*(export[[:space:]]+|async[[:space:]]+)?(function|def|class|fn|func|sub|struct|enum|type)[[:space:]]+' . l:word . '\b|^[[:space:]]*' . l:word . '[[:space:]]*(=|\([[:space:]]*\))'
     endif
     let l:out = filter(s:RunRgScoped(l:pat, l:is_sh, l:rg_type), 'matchstr(v:val, "^[^:]*:\\d\\+:\\d\\+:\\zs.*") !~# "^\\s*#"')
     if empty(l:out)
@@ -569,7 +579,7 @@ augroup ShellAndChecktime
 augroup END
 
 " Format visual selection of mixed Bash / HTML / JS / CSS via python3
-let s:py_fmt_b64 = 'aW1wb3J0IHN5cywgcmUKCnZvaWQgPSB7J2FyZWEnLCdiYXNlJywnYnInLCdjb2wnLCdlbWJlZCcsJ2hyJywnaW1nJywnaW5wdXQnLCdsaW5rJywnbWV0YScsJ3BhcmFtJywnc291cmNlJywndHJhY2snLCd3YnInfQptYXJrcyA9IHsnRU9GJywgJ0hUTUwnLCAnV0VCJywgJ0VPVCcsICdFTkQnfQpsaW5lcyA9IHN5cy5zdGRpbi5yZWFkKCkuc3BsaXRsaW5lcygpCmlmIG5vdCBsaW5lczoKICAgIHN5cy5leGl0KDApCgpiYXNlID0gbmV4dCgobGVuKGwpIC0gbGVuKGwubHN0cmlwKCcgJykpIGZvciBsIGluIGxpbmVzIGlmIGwuc3RyaXAoKSksIDApCmlzX2h0bWwgPSBuZXh0KChsLnN0cmlwKCkuc3RhcnRzd2l0aCgnPCcpIGZvciBsIGluIGxpbmVzIGlmIGwuc3RyaXAoKSksIEZhbHNlKQppbmggPSBpc19odG1sOyBpbnMgPSBGYWxzZTsgaW5fc3EgPSBGYWxzZTsgc3Ffb3JpZyA9IDA7IHNxX3RndCA9IDA7IHByZXZfYnMgPSBGYWxzZQpibCA9IDA7IGhsID0gMDsgamwgPSAwOyBvdXQgPSBbXQp0cmUgPSByZS5jb21waWxlKHInPCgvPykoW2EtekEtWjAtOV8tXSspKFtePl0qKT4nKQoKZm9yIHJhdyBpbiBsaW5lczoKICAgIHMgPSByYXcuc3RyaXAoKQogICAgaWYgbm90IHM6CiAgICAgICAgb3V0LmFwcGVuZCgiIikKICAgICAgICBjb250aW51ZQoKICAgIGlmIG5vdCBpbmggYW5kIG5vdCBpbl9zcSBhbmQgcmUuc2VhcmNoKHInPDwtP1xzKltceDI3Il0/KEVPRnxIVE1MfFdFQnxFT1R8RU5EKVtceDI3Il0/Jywgcyk6CiAgICAgICAgaWYgcmUubWF0Y2gocideKH18KGZpfGRvbmV8ZXNhY3xlbHNlfGVsaWYpXGIpJywgcyk6CiAgICAgICAgICAgIGJsID0gbWF4KDAsIGJsIC0gMSkKICAgICAgICBvdXQuYXBwZW5kKCcgJyAqIChiYXNlICsgYmwgKiA0KSArIHMpCiAgICAgICAgaW5oID0gVHJ1ZTsgaGwgPSAwOyBpbnMgPSBGYWxzZTsgamwgPSAwOyBwcmV2X2JzID0gRmFsc2UKICAgICAgICBjb250aW51ZQoKICAgIGlmIGluaCBhbmQgcyBpbiBtYXJrczoKICAgICAgICBvdXQuYXBwZW5kKHMpCiAgICAgICAgaW5oID0gRmFsc2U7IGhsID0gMDsgaW5zID0gRmFsc2U7IGpsID0gMAogICAgICAgIGNvbnRpbnVlCgogICAgaWYgaW5oOgogICAgICAgIGhiID0gYmFzZSBpZiBpc19odG1sIGVsc2UgKGJhc2UgKyBibCAqIDQpCiAgICAgICAgbG93ID0gcy5sb3dlcigpCiAgICAgICAgaWYgbG93LnN0YXJ0c3dpdGgoJzwvc2NyaXB0Jykgb3IgbG93LnN0YXJ0c3dpdGgoJzwvc3R5bGUnKToKICAgICAgICAgICAgaW5zID0gRmFsc2U7IGpsID0gMDsgaGwgPSBtYXgoMCwgaGwgLSAxKQogICAgICAgICAgICBvdXQuYXBwZW5kKCcgJyAqIChoYiArIGhsICogNCkgKyBzKQogICAgICAgICAgICBjb250aW51ZQogICAgICAgIGlmIGluczoKICAgICAgICAgICAgbGMgPSBsZW4ocmUubWF0Y2gocideW31cXSldKycsIHMpLmdyb3VwKDApKSBpZiByZS5tYXRjaChyJ15bfVxdKV0rJywgcykgZWxzZSAwCiAgICAgICAgICAgIG91dC5hcHBlbmQoJyAnICogKGhiICsgaGwgKiA0ICsgbWF4KDAsIGpsIC0gbGMpICogNCkgKyBzKQogICAgICAgICAgICBjaiA9IHJlLnN1YihyJy8vLiokJywgJycsIHJlLnN1YihyJyhbXHgyNyJdKS4qP1wxJywgJycsIHMpKQogICAgICAgICAgICBqbCA9IG1heCgwLCBqbCArIGNqLmNvdW50KCd7JykgKyBjai5jb3VudCgnWycpIC0gY2ouY291bnQoJ30nKSAtIGNqLmNvdW50KCddJykpCiAgICAgICAgICAgIGNvbnRpbnVlCiAgICAgICAgbGNsID0gMDsgdG1wID0gcwogICAgICAgIHdoaWxlIFRydWU6CiAgICAgICAgICAgIG0gPSByZS5tYXRjaChyJ148LyhbYS16QS1aMC05Xy1dKylccyo+JywgdG1wKQogICAgICAgICAgICBpZiBtIGFuZCBtLmdyb3VwKDEpLmxvd2VyKCkgbm90IGluIHZvaWQ6CiAgICAgICAgICAgICAgICBsY2wgKz0gMTsgdG1wID0gdG1wW20uZW5kKCk6XS5sc3RyaXAoKQogICAgICAgICAgICBlbHNlOgogICAgICAgICAgICAgICAgYnJlYWsKICAgICAgICBvdXQuYXBwZW5kKCcgJyAqIChoYiArIG1heCgwLCBobCAtIGxjbCkgKiA0KSArIHMpCiAgICAgICAgbmQgPSAwCiAgICAgICAgZm9yIG0gaW4gdHJlLmZpbmRpdGVyKHMpOgogICAgICAgICAgICBpYywgdG4sIGF0ID0gbS5ncm91cCgxKSA9PSAnLycsIG0uZ3JvdXAoMikubG93ZXIoKSwgbS5ncm91cCgzKQogICAgICAgICAgICBpZiBub3QgKGF0LnJzdHJpcCgpLmVuZHN3aXRoKCcvJykgb3IgdG4gaW4gdm9pZCk6CiAgICAgICAgICAgICAgICBuZCArPSAoLTEgaWYgaWMgZWxzZSAxKQogICAgICAgIGhsID0gbWF4KDAsIGhsICsgbmQpCiAgICAgICAgaWYgKGxvdy5zdGFydHN3aXRoKCc8c2NyaXB0Jykgb3IgbG93LnN0YXJ0c3dpdGgoJzxzdHlsZScpKSBhbmQgJzwvc2NyaXB0Picgbm90IGluIGxvdyBhbmQgJzwvc3R5bGU+JyBub3QgaW4gbG93OgogICAgICAgICAgICBpbnMgPSBUcnVlOyBqbCA9IDAKICAgICAgICBjb250aW51ZQoKICAgIGlmIGluX3NxOgogICAgICAgIHJlbCA9IG1heCgwLCAobGVuKHJhdykgLSBsZW4ocmF3LmxzdHJpcCgnICcpKSkgLSBzcV9vcmlnKQogICAgICAgIG91dC5hcHBlbmQoJyAnICogKHNxX3RndCArIHJlbCkgKyBzKQogICAgICAgIGlmIHMuY291bnQoIiciKSAlIDIgPT0gMToKICAgICAgICAgICAgaW5fc3EgPSBGYWxzZQogICAgICAgIGNvbnRpbnVlCgogICAgY3MgPSByZS5zdWIocicoXnxccyspIy4qJCcsICcnLCBzKS5zdHJpcCgpCiAgICBpZiBub3QgcHJldl9icyBhbmQgcmUubWF0Y2gocideKH18KGZpfGRvbmV8ZXNhY3xlbHNlfGVsaWYpXGIpJywgY3MpOgogICAgICAgIGJsID0gbWF4KDAsIGJsIC0gMSkKCiAgICBjdXJfYiA9IGJhc2UgKyBibCAqIDQgKyAoNCBpZiBwcmV2X2JzIGVsc2UgMCkKICAgIG91dC5hcHBlbmQoJyAnICogY3VyX2IgKyBzKQoKICAgIGlmIHMucmVwbGFjZSgiXFwnIiwgIiIpLmNvdW50KCInIikgJSAyID09IDE6CiAgICAgICAgaW5fc3EgPSBUcnVlOyBzcV9vcmlnID0gbGVuKHJhdykgLSBsZW4ocmF3LmxzdHJpcCgnICcpKTsgc3FfdGd0ID0gY3VyX2I7IHByZXZfYnMgPSBGYWxzZQogICAgICAgIGNvbnRpbnVlCgogICAgaWYgbm90IHByZXZfYnM6CiAgICAgICAgaWYgY3MuZW5kc3dpdGgoJ3snKSBvciByZS5zZWFyY2gocicoXnw7fFxzKSh0aGVufGRvKSQnLCBjcykgb3IgcmUubWF0Y2gocideY2FzZVxiLipcYmluJCcsIGNzKSBvciByZS5tYXRjaChyJ14oZWxzZXxlbGlmKVxiJywgY3MpOgogICAgICAgICAgICBibCArPSAxCgogICAgcHJldl9icyA9IGNzLmVuZHN3aXRoKCdcXCcpCgpzeXMuc3Rkb3V0LndyaXRlKCdcbicuam9pbihvdXQpICsgJ1xuJykK'
+let s:py_fmt_b64 = 'aW1wb3J0IHN5cywgcmUKCmxpbmVzID0gc3lzLnN0ZGluLnJlYWQoKS5zcGxpdGxpbmVzKCkKaWYgbm90IGxpbmVzOgogICAgc3lzLmV4aXQoMCkKCiMg5qOA5rWL5Z+65YeG57yp6L+b77yI5Y+W6aaW5Liq6Z2e56m66KGM5YmN5a+856m65qC877yJCmJhc2Vfd3MgPSAiIgpmb3IgbCBpbiBsaW5lczoKICAgIGlmIGwuc3RyaXAoKToKICAgICAgICBiYXNlX3dzID0gbFs6bGVuKGwpIC0gbGVuKGwubHN0cmlwKCIgXHQiKSldLnJlcGxhY2UoIlx0IiwgIiAgICAiKQogICAgICAgIGJyZWFrCgpvdXQgPSBbXQpibCA9IDAKcGFyZW5fbHZsID0gMApjYXNlX3N0YWNrID0gW10KaW5faGVyZWRvYyA9IE5vbmUKaGRfaW5kZW50ID0gIiIKaHRtbF9sdmwgPSAwCmluX3N0eWxlX3NjcmlwdCA9IEZhbHNlCgppID0gMAp3aGlsZSBpIDwgbGVuKGxpbmVzKToKICAgIHJhdyA9IGxpbmVzW2ldCiAgICBzdCA9IHJhdy5zdHJpcCgpCgogICAgIyAxLiBIZXJlZG9jIOWGheWuueWkhOeQhiAoSFRNTCAvIEpTIC8gQ1NTKQogICAgaWYgaW5faGVyZWRvYyBpcyBub3QgTm9uZToKICAgICAgICBpZiBzdCA9PSBpbl9oZXJlZG9jOgogICAgICAgICAgICBvdXQuYXBwZW5kKGhkX2luZGVudCArIHN0KQogICAgICAgICAgICBpbl9oZXJlZG9jID0gTm9uZQogICAgICAgICAgICBpbl9zdHlsZV9zY3JpcHQgPSBGYWxzZQogICAgICAgICAgICBpICs9IDEKICAgICAgICAgICAgY29udGludWUKICAgICAgICBpZiBub3Qgc3Q6CiAgICAgICAgICAgIG91dC5hcHBlbmQoIiIpCiAgICAgICAgICAgIGkgKz0gMQogICAgICAgICAgICBjb250aW51ZQogICAgICAgIGlmIHJlLm1hdGNoKHInXjwoc2NyaXB0fHN0eWxlKVxiJywgc3QsIHJlLkkpIGFuZCBub3QgcmUuc2VhcmNoKHInPC8oc2NyaXB0fHN0eWxlKT4nLCBzdCwgcmUuSSk6CiAgICAgICAgICAgIG91dC5hcHBlbmQoaGRfaW5kZW50ICsgKCIgICAgIiAqIGh0bWxfbHZsKSArIHN0KQogICAgICAgICAgICBodG1sX2x2bCArPSAxCiAgICAgICAgICAgIGluX3N0eWxlX3NjcmlwdCA9IFRydWUKICAgICAgICAgICAgaSArPSAxCiAgICAgICAgICAgIGNvbnRpbnVlCiAgICAgICAgaWYgcmUubWF0Y2gocidePC8oc2NyaXB0fHN0eWxlKT4nLCBzdCwgcmUuSSk6CiAgICAgICAgICAgIGh0bWxfbHZsID0gbWF4KDAsIGh0bWxfbHZsIC0gMSkKICAgICAgICAgICAgaW5fc3R5bGVfc2NyaXB0ID0gRmFsc2UKICAgICAgICAgICAgb3V0LmFwcGVuZChoZF9pbmRlbnQgKyAoIiAgICAiICogaHRtbF9sdmwpICsgc3QpCiAgICAgICAgICAgIGkgKz0gMQogICAgICAgICAgICBjb250aW51ZQogICAgICAgIGlmIGluX3N0eWxlX3NjcmlwdDoKICAgICAgICAgICAgaWYgc3Quc3RhcnRzd2l0aCgifSIpOgogICAgICAgICAgICAgICAgaHRtbF9sdmwgPSBtYXgoMCwgaHRtbF9sdmwgLSAxKQogICAgICAgICAgICBvdXQuYXBwZW5kKGhkX2luZGVudCArICgiICAgICIgKiBodG1sX2x2bCkgKyBzdCkKICAgICAgICAgICAgaWYgc3QuZW5kc3dpdGgoInsiKToKICAgICAgICAgICAgICAgIGh0bWxfbHZsICs9IDEKICAgICAgICAgICAgaSArPSAxCiAgICAgICAgICAgIGNvbnRpbnVlCiAgICAgICAgIyBIVE1MIOagh+etvue8qei/mwogICAgICAgIGlmIHJlLm1hdGNoKHInXjwvW2EtekEtWjAtOV8tXSs+Jywgc3QpOgogICAgICAgICAgICBodG1sX2x2bCA9IG1heCgwLCBodG1sX2x2bCAtIDEpCiAgICAgICAgb3V0LmFwcGVuZChoZF9pbmRlbnQgKyAoIiAgICAiICogaHRtbF9sdmwpICsgc3QpCiAgICAgICAgaWYgcmUubWF0Y2gocidePFthLXpBLVowLTlfLV0rKFxzW14+XSopPz4kJywgc3QpIGFuZCBub3QgcmUubWF0Y2gocidePChtZXRhfGxpbmt8aW1nfGJyfGhyfGlucHV0fHNvdXJjZXx0cmFja3x3YnIpXGInLCBzdCwgcmUuSSkgYW5kIG5vdCBzdC5lbmRzd2l0aCgiLz4iKSBhbmQgbm90IHJlLnNlYXJjaChyJzwvW2EtekEtWjAtOV8tXSs+JCcsIHN0KToKICAgICAgICAgICAgaHRtbF9sdmwgKz0gMQogICAgICAgIGkgKz0gMQogICAgICAgIGNvbnRpbnVlCgogICAgaWYgbm90IHN0OgogICAgICAgIG91dC5hcHBlbmQoIiIpCiAgICAgICAgaSArPSAxCiAgICAgICAgY29udGludWUKCiAgICAjIDIuIOWkmuihjOWNleW8leWPtyBhd2sgLyBzZWQg56iL5bqP5Z2X77yI57uT5ZCI5aSW5bGCIGJsICsgcGFyZW5fbHZsICsg6Iqx5ous5Y+35YaF6YOo5bGC57qn77yJCiAgICBpZiByZS5tYXRjaChyJ14oZz9hd2t8bWF3a3xuYXdrfHNlZClcYicsIHN0KSBhbmQgc3QuY291bnQoIiciKSA9PSAxOgogICAgICAgIGN1cl9iYXNlID0gYmFzZV93cyArICgiICAgICIgKiAoYmwgKyBwYXJlbl9sdmwpKQogICAgICAgIG91dC5hcHBlbmQoY3VyX2Jhc2UgKyBzdCkKICAgICAgICBhbHZsID0gMSBpZiBzdC5lbmRzd2l0aCgieyIpIGVsc2UgMAogICAgICAgIHdoaWxlIGkgKyAxIDwgbGVuKGxpbmVzKToKICAgICAgICAgICAgaSArPSAxCiAgICAgICAgICAgIGFjID0gbGluZXNbaV0uc3RyaXAoKQogICAgICAgICAgICBpZiBhYy5zdGFydHN3aXRoKCJ9Iik6CiAgICAgICAgICAgICAgICBhbHZsID0gbWF4KDAsIGFsdmwgLSAxKQogICAgICAgICAgICBvdXQuYXBwZW5kKGN1cl9iYXNlICsgKCIgICAgIiAqIGFsdmwpICsgYWMpCiAgICAgICAgICAgIGlmIGFjLmVuZHN3aXRoKCJ7IikgYW5kIG5vdCBhYy5zdGFydHN3aXRoKCJ9Iik6CiAgICAgICAgICAgICAgICBhbHZsICs9IDEKICAgICAgICAgICAgaWYgIiciIGluIGFjOgogICAgICAgICAgICAgICAgYnJlYWsKICAgICAgICBpICs9IDEKICAgICAgICBjb250aW51ZQoKICAgICMgMy4g5Yml56a76KGM5bC+5rOo6YeK77yI5L+d5oqkICQjIC8gJHsjdmFyfSAvICIjIu+8iQogICAgY3MgPSAiIgogICAgc3Ffb24gPSBGYWxzZQogICAgZHFfb24gPSBGYWxzZQogICAgZXNjID0gRmFsc2UKICAgIGsgPSAwCiAgICB3aGlsZSBrIDwgbGVuKHN0KToKICAgICAgICBjaCA9IHN0W2tdCiAgICAgICAgaWYgZXNjOgogICAgICAgICAgICBjcyArPSBjaAogICAgICAgICAgICBlc2MgPSBGYWxzZQogICAgICAgICAgICBrICs9IDEKICAgICAgICAgICAgY29udGludWUKICAgICAgICBpZiBjaCA9PSAiXFwiIGFuZCBub3Qgc3Ffb246CiAgICAgICAgICAgIGNzICs9IGNoCiAgICAgICAgICAgIGVzYyA9IFRydWUKICAgICAgICAgICAgayArPSAxCiAgICAgICAgICAgIGNvbnRpbnVlCiAgICAgICAgaWYgY2ggPT0gIiciIGFuZCBub3QgZHFfb246CiAgICAgICAgICAgIHNxX29uID0gbm90IHNxX29uCiAgICAgICAgICAgIGNzICs9IGNoCiAgICAgICAgICAgIGsgKz0gMQogICAgICAgICAgICBjb250aW51ZQogICAgICAgIGlmIGNoID09ICciJyBhbmQgbm90IHNxX29uOgogICAgICAgICAgICBkcV9vbiA9IG5vdCBkcV9vbgogICAgICAgICAgICBjcyArPSBjaAogICAgICAgICAgICBrICs9IDEKICAgICAgICAgICAgY29udGludWUKICAgICAgICBpZiBjaCA9PSAiIyIgYW5kIG5vdCBzcV9vbiBhbmQgbm90IGRxX29uOgogICAgICAgICAgICBpZiBrID09IDAgb3Igc3RbayAtIDFdIGluICgiICIsICJcdCIsICI7Iik6CiAgICAgICAgICAgICAgICBicmVhawogICAgICAgIGNzICs9IGNoCiAgICAgICAgayArPSAxCiAgICBjcyA9IGNzLnN0cmlwKCkKCiAgICAjIDQuIOmXreWQiOaLrOWPt+S4juWdl+e7k+adn+WFs+mUruWtl+WJjee9ruWbnumAgAogICAgaWYgY3Muc3RhcnRzd2l0aCgiKSIpOgogICAgICAgIHBhcmVuX2x2bCA9IG1heCgwLCBwYXJlbl9sdmwgLSAxKQogICAgaWYgcmUubWF0Y2gocideKGZpfGRvbmUpXGInLCBjcyk6CiAgICAgICAgYmwgPSBtYXgoMCwgYmwgLSAxKQogICAgZWxpZiByZS5tYXRjaChyJ14oZWxpZnxlbHNlKVxiJywgY3MpOgogICAgICAgIGJsID0gbWF4KDAsIGJsIC0gMSkKICAgIGVsaWYgY3Muc3RhcnRzd2l0aCgifSIpIGFuZCBub3QgY3Muc3RhcnRzd2l0aCgiJHsiKToKICAgICAgICBibCA9IG1heCgwLCBibCAtIDEpCiAgICBlbGlmIGNhc2Vfc3RhY2sgYW5kIHJlLm1hdGNoKHInXmVzYWNcYicsIGNzKToKICAgICAgICBpZiBjYXNlX3N0YWNrWy0xXToKICAgICAgICAgICAgYmwgPSBtYXgoMCwgYmwgLSAxKQogICAgICAgIGNhc2Vfc3RhY2sucG9wKCkKICAgICAgICBibCA9IG1heCgwLCBibCAtIDEpCgogICAgY3VyX2luZGVudCA9IGJhc2Vfd3MgKyAoIiAgICAiICogKGJsICsgcGFyZW5fbHZsKSkKICAgIG91dC5hcHBlbmQoY3VyX2luZGVudCArIHN0KQoKICAgICMgNS4g5qOA5rWLIEhlcmVkb2Mg5byA5ZCvCiAgICBtX2hkID0gcmUuc2VhcmNoKHInPDwtP1xzKltceDI3Il0/KFthLXpBLVowLTlfXSspW1x4MjciXT8nLCBjcykKICAgIGlmIG1faGQ6CiAgICAgICAgaW5faGVyZWRvYyA9IG1faGQuZ3JvdXAoMSkKICAgICAgICBoZF9pbmRlbnQgPSBjdXJfaW5kZW50CiAgICAgICAgaHRtbF9sdmwgPSAwCiAgICAgICAgaSArPSAxCiAgICAgICAgY29udGludWUKCiAgICAjIDYuIOWdl+W8gOWQr+S4jiBjYXNlIOWIhuaUr+WQjue9rue0r+WKoAogICAgaWYgY2FzZV9zdGFjazoKICAgICAgICBpZiBjYXNlX3N0YWNrWy0xXSBhbmQgcmUubWF0Y2gocideKDs7fDsmfDs7JiknLCBjcyk6CiAgICAgICAgICAgIGJsID0gbWF4KDAsIGJsIC0gMSkKICAgICAgICAgICAgY2FzZV9zdGFja1stMV0gPSBGYWxzZQogICAgICAgIGVsaWYgbm90IGNhc2Vfc3RhY2tbLTFdIGFuZCBjcy5lbmRzd2l0aCgiKSIpIGFuZCBub3QgcmUubWF0Y2gocideW2EtekEtWl9dW2EtekEtWjAtOV9dKlxzKlwoXHMqXCkkJywgY3MpOgogICAgICAgICAgICBpZiBub3QgcmUuc2VhcmNoKHInKDs7fDsmfDs7JilccyokJywgY3MpOgogICAgICAgICAgICAgICAgY2FzZV9zdGFja1stMV0gPSBUcnVlCiAgICAgICAgICAgICAgICBibCArPSAxCgogICAgaWYgcmUubWF0Y2gocideY2FzZVxiLipcYmluJCcsIGNzKToKICAgICAgICBibCArPSAxCiAgICAgICAgY2FzZV9zdGFjay5hcHBlbmQoRmFsc2UpCiAgICBlbGlmIHJlLm1hdGNoKHInXihlbGlmfGVsc2UpXGInLCBjcyk6CiAgICAgICAgYmwgKz0gMQogICAgZWxpZiBub3QgY3MuZW5kc3dpdGgoIlxcIik6CiAgICAgICAgaWYgY3MuZW5kc3dpdGgoInsiKSBhbmQgbm90IGNzLmVuZHN3aXRoKCIkeyIpOgogICAgICAgICAgICBibCArPSAxCiAgICAgICAgZWxpZiByZS5zZWFyY2gocicoXnw7fFxzKSh0aGVufGRvKSQnLCBjcyk6CiAgICAgICAgICAgIGJsICs9IDEKCiAgICAjIOWkmuihjOi/m+eoi+abv+aNoiAvIOWtkHNoZWxsIOaLrOWPtyA8IDwoIC4uLiApIOe8qei/m+e0r+WKoAogICAgaWYgY3MuZW5kc3dpdGgoIigiKSBhbmQgbm90IHJlLnNlYXJjaChyJ1woXHMqXCkkJywgY3MpOgogICAgICAgIHBhcmVuX2x2bCArPSAxCgogICAgaSArPSAxCgpzeXMuc3Rkb3V0LndyaXRlKCJcbiIuam9pbihvdXQpICsgIlxuIikK'
 
 function! s:FormatBlockRange() range abort
     if !executable('python3')
@@ -628,3 +638,89 @@ if has('reltime')
     augroup END
 endif
 
+" Intercept legacy VTE scroll wheel & application cursor sequences (OA/OB) so timeout never triggers 'O' or 'A' Insert mode
+set mouse=
+nnoremap <silent> <ScrollWheelUp> 3<C-y>
+nnoremap <silent> <ScrollWheelDown> 3<C-e>
+execute "nnoremap <silent> \<Esc>OA k"
+execute "nnoremap <silent> \<Esc>OB j"
+execute "nnoremap <silent> \<Esc>[A k"
+execute "nnoremap <silent> \<Esc>[B j"
+
+" Smart system clipboard (<Space>y / <Space>p) with xclip/xsel fallback for Vim builds without +clipboard
+function! s:SystemYank() range abort
+    let l:reg_save = @@
+    silent normal! gvy
+    let l:text = @@
+    let @@ = l:reg_save
+    if has('clipboard')
+        let @+ = l:text
+        let @* = l:text
+        redraw
+        echo '[Yank] Copied to system clipboard'
+    elseif executable('xclip')
+        silent call system('xclip -selection clipboard >/dev/null 2>&1', l:text)
+        redraw
+        echo '[Yank] Copied to system clipboard (xclip)'
+    elseif executable('xsel')
+        silent call system('xsel --clipboard --input >/dev/null 2>&1', l:text)
+        redraw
+        echo '[Yank] Copied to system clipboard (xsel)'
+    else
+        redraw
+        echohl WarningMsg | echo '[Yank] Copied to Vim register only' | echohl None
+    endif
+endfunction
+
+function! s:SystemPaste() abort
+    if has('clipboard')
+        normal! "+p
+    elseif executable('xclip')
+        let l:clip = system('xclip -o -selection clipboard')
+        call setreg('"', l:clip)
+        normal! p
+    elseif executable('xsel')
+        let l:clip = system('xsel --clipboard --output')
+        call setreg('"', l:clip)
+        normal! p
+    else
+        normal! p
+    endif
+endfunction
+
+xnoremap <silent> <leader>y :call <SID>SystemYank()<CR>
+nnoremap <silent> <leader>p :call <SID>SystemPaste()<CR>
+xnoremap <silent> <leader>p "_d:call <SID>SystemPaste()<CR>
+
+" Force full Bash syntax re-parse on #!/bin/sh & clear false-positive error highlights on nested (( (a & b) ))
+augroup ForceBashSyntax
+    autocmd!
+    autocmd BufWinEnter,BufReadPost * if &filetype =~# 'sh\|bash\|zsh' && !exists('b:bash_forced') | let b:bash_forced = 1 | let b:is_bash = 1 | unlet! b:is_posix b:is_sh | setlocal syntax=sh | endif
+    autocmd BufWinEnter,ColorScheme * if &filetype =~# 'sh\|bash\|zsh' | hi! link shError Normal | hi! link shParenError Normal | hi! link shDblParen Normal | hi! link shIfError Statement | hi! link shCondError Statement | hi! link Error Statement | endif
+augroup END
+
+" Cut visual selection to system clipboard (<Space>c)
+function! s:SystemCut() range abort
+    let l:reg_save = @@
+    silent normal! gvd
+    let l:text = @@
+    let @@ = l:reg_save
+    if has('clipboard')
+        let @+ = l:text
+        let @* = l:text
+        redraw
+        echo '[Cut] Cut to system clipboard'
+    elseif executable('xclip')
+        silent call system('xclip -selection clipboard >/dev/null 2>&1', l:text)
+        redraw
+        echo '[Cut] Cut to system clipboard (xclip)'
+    elseif executable('xsel')
+        silent call system('xsel --clipboard --input >/dev/null 2>&1', l:text)
+        redraw
+        echo '[Cut] Cut to system clipboard (xsel)'
+    else
+        redraw
+        echohl WarningMsg | echo '[Cut] Cut to Vim register only' | echohl None
+    endif
+endfunction
+xnoremap <silent> <leader>c :call <SID>SystemCut()<CR>
