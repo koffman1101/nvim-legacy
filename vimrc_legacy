@@ -484,6 +484,104 @@ function! s:JumpOutlineSym(keep_focus) abort
     endif
 endfunction
 
+function! s:CollectVimCSymbols(lines) abort
+    let l:entries = []
+    let l:depth = 0
+    let l:in_cmt = 0
+    let l:pending_tag = ''
+    let l:skip = {'if':1, 'while':1, 'for':1, 'switch':1, 'return':1, 'sizeof':1, 'typeof':1, 'defined':1, '__attribute__':1}
+    let l:lnum = 0
+    for l:raw in a:lines
+        let l:lnum += 1
+        let l:clean = ''
+        let l:i = 0
+        let l:n = strlen(l:raw)
+        while l:i < l:n
+            if l:in_cmt
+                let l:cend = stridx(l:raw, '*/', l:i)
+                if l:cend >= 0
+                    let l:in_cmt = 0
+                    let l:i = l:cend + 2
+                else
+                    break
+                endif
+            else
+                let l:lc = stridx(l:raw, '//', l:i)
+                let l:bc = stridx(l:raw, '/*', l:i)
+                if l:lc >= 0 && (l:bc < 0 || l:lc < l:bc)
+                    let l:clean .= strpart(l:raw, l:i, l:lc - l:i)
+                    break
+                elseif l:bc >= 0
+                    let l:clean .= strpart(l:raw, l:i, l:bc - l:i) . ' '
+                    let l:in_cmt = 1
+                    let l:i = l:bc + 2
+                else
+                    let l:clean .= strpart(l:raw, l:i)
+                    break
+                endif
+            endif
+        endwhile
+        let l:nostr = substitute(l:clean, '"\([^"\\]\|\\.\)*"', '""', 'g')
+        let l:nostr = substitute(l:nostr, '''\([^''\\]\|\\.\)*''', '''''', 'g')
+
+        let l:mac = matchlist(l:nostr, '^\s*#\s*define\s\+\([a-zA-Z_][a-zA-Z0-9_]*\)')
+        if !empty(l:mac)
+            call add(l:entries, {'lnum': l:lnum, 'label': '[macro] ' . l:mac[1]})
+            continue
+        endif
+
+        if l:depth == 0
+            let l:tag = matchlist(l:nostr, '^\s*\%(typedef\s\+\)\?\(struct\|enum\|union\)\s\+\([a-zA-Z_][a-zA-Z0-9_]*\)')
+            if !empty(l:tag)
+                call add(l:entries, {'lnum': l:lnum, 'label': '[' . l:tag[1] . '] ' . l:tag[2]})
+            elseif l:nostr =~# '^\s*typedef\s\+\(struct\|enum\|union\)\s*{'
+                let l:pending_tag = matchstr(l:nostr, '^\s*typedef\s\+\zs\(struct\|enum\|union\)')
+            elseif l:nostr !~# '^\s*#' && l:nostr !~# '^\s*typedef' && l:nostr !~# '='
+                let l:scrub = substitute(l:nostr, '__attribute__\s*(([^)]*))', ' ', 'g')
+                let l:fnm = matchlist(l:scrub, '^\s*[a-zA-Z_][a-zA-Z0-9_\s\*]\+\s\+\*\?\([a-zA-Z_][a-zA-Z0-9_]*\)\s*(')
+                if !empty(l:fnm) && !has_key(l:skip, l:fnm[1])
+                    call add(l:entries, {'lnum': l:lnum, 'label': '[fn] ' . l:fnm[1] . '()'})
+                elseif l:scrub =~# '^\s*[a-zA-Z_][a-zA-Z0-9_]*\s*(' && l:lnum > 1
+                    let l:prev = substitute(a:lines[l:lnum - 2], '//.*$\|/\*.\{-}\*/', '', 'g')
+                    if l:prev =~# '^\s*[a-zA-Z_][a-zA-Z0-9_\s\*]\+\s*$' && l:prev !~# ';\s*$' && l:prev !~# '^\s*#'
+                        let l:fn2 = matchstr(l:scrub, '^\s*\zs[a-zA-Z_][a-zA-Z0-9_]*')
+                        if !empty(l:fn2) && !has_key(l:skip, l:fn2)
+                            call add(l:entries, {'lnum': l:lnum, 'label': '[fn] ' . l:fn2 . '()'})
+                        endif
+                    endif
+                else
+                    let l:lhs = substitute(l:nostr, '=.*$', '', '')
+                    if (l:nostr =~# ';\s*$' || l:nostr =~# '=\s*{') && l:lhs !~# '('
+                        let l:decl = substitute(l:lhs, '\[[^\]]*\]', '', 'g')
+                        let l:decl = substitute(l:decl, ';\s*$', '', '')
+                        let l:gv = matchstr(l:decl, '\<[a-zA-Z_][a-zA-Z0-9_]*\>\ze\s*$')
+                        if !empty(l:gv) && l:gv !=# 'struct' && l:gv !=# 'enum' && l:gv !=# 'union' && !has_key(l:skip, l:gv)
+                            call add(l:entries, {'lnum': l:lnum, 'label': '[var] ' . l:gv})
+                        endif
+                    endif
+                endif
+            endif
+        endif
+
+        for l:idx in range(strlen(l:nostr))
+            let l:ch = l:nostr[l:idx]
+            if l:ch ==# '{'
+                let l:depth += 1
+            elseif l:ch ==# '}' && l:depth > 0
+                let l:depth -= 1
+                if l:depth == 0 && !empty(l:pending_tag)
+                    let l:alias = matchlist(l:nostr, '}\s*\([a-zA-Z_][a-zA-Z0-9_]*\)\s*;')
+                    if !empty(l:alias)
+                        call add(l:entries, {'lnum': l:lnum, 'label': '[' . l:pending_tag . '] ' . l:alias[1]})
+                    endif
+                    let l:pending_tag = ''
+                endif
+            endif
+        endfor
+    endfor
+    return l:entries
+endfunction
+
 function! s:ToggleOutlineSidebar() abort
     let l:owin = bufwinnr(s:outline_buf)
     if l:owin > 0
@@ -493,41 +591,14 @@ function! s:ToggleOutlineSidebar() abort
     let s:target_code_win = win_getid()
     let l:fname = expand('%:t')
     let l:ft = &filetype
-    let l:lines = getline(1, '$')
-    let l:entries = []
-    let l:brace = 0
-    let l:in_heredoc = 0
-    let l:in_fence = 0
-
-    for l:idx in range(len(l:lines))
-        let l:lnum = l:idx + 1
-        let l:line = l:lines[l:idx]
-        if l:ft ==# 'c' || l:ft ==# 'cpp' || l:ft ==# 'objc' || l:ft ==# 'objcpp'
-            let l:clean = substitute(substitute(l:line, '//.*$', '', ''), '/\*.\{-}\*/', '', 'g')
-            if l:clean =~# '^\s*#\s*define\s\+[a-zA-Z_][a-zA-Z0-9_]*'
-                let l:mac = matchstr(l:clean, '^\s*#\s*define\s\+\zs[a-zA-Z_][a-zA-Z0-9_]*')
-                call add(l:entries, {'lnum': l:lnum, 'label': '[macro] ' . l:mac})
-            elseif l:brace == 0
-                if l:clean =~# '^\s*\(typedef\s\+\)\?\(struct\|enum\)\s\+[a-zA-Z_][a-zA-Z0-9_]*'
-                    let l:kind = matchstr(l:clean, '\(struct\|enum\)')
-                    let l:name = matchstr(l:clean, '\(struct\|enum\)\s\+\zs[a-zA-Z_][a-zA-Z0-9_]*')
-                    call add(l:entries, {'lnum': l:lnum, 'label': '[' . l:kind . '] ' . l:name})
-                elseif l:clean !~# '^\s*\(#\|typedef\)' && l:clean =~# '^\s*[a-zA-Z_][a-zA-Z0-9_\s\*]\+\s*('
-                    let l:fn = matchstr(l:clean, '\zs[a-zA-Z_][a-zA-Z0-9_]*\ze\s*(')
-                    if !empty(l:fn) && l:fn !~# '^\(if\|while\|for\|switch\|return\|sizeof\)$'
-                        call add(l:entries, {'lnum': l:lnum, 'label': '[fn] ' . l:fn . '()'})
-                    endif
-                elseif l:clean !~# '^\s*\(#\|typedef\)' && l:clean !~# '(' && l:clean =~# ';\s*$'
-                    let l:decl = substitute(substitute(l:clean, '=.*$', '', ''), '\[[^\]]*\]', '', 'g')
-                    let l:gvar = matchstr(l:decl, '\zs[a-zA-Z_][a-zA-Z0-9_]*\ze\s*;')
-                    if !empty(l:gvar) && l:gvar !~# '^\(struct\|enum\|union\)$'
-                        call add(l:entries, {'lnum': l:lnum, 'label': '[var] ' . l:gvar})
-                    endif
-                endif
-            endif
-            let l:brace += len(substitute(l:clean, '[^{]', '', 'g')) - len(substitute(l:clean, '[^}]', '', 'g'))
-            if l:brace < 0 | let l:brace = 0 | endif
-        elseif l:ft ==# 'markdown'
+    if l:ft ==# 'c' || l:ft ==# 'cpp' || l:ft ==# 'objc' || l:ft ==# 'objcpp'
+        let l:entries = s:CollectVimCSymbols(getline(1, '$'))
+    else
+        let l:in_fence = 0
+        let l:in_heredoc = 0
+        for l:lnum in range(1, line('$'))
+            let l:line = getline(l:lnum)
+            if l:ft ==# 'markdown'
             if l:line =~# '^\s*\(```\|~~~\)'
                 let l:in_fence = !l:in_fence
             elseif !l:in_fence && l:line =~# '^#\{1,6\}\s\+'
@@ -535,8 +606,8 @@ function! s:ToggleOutlineSidebar() abort
                 let l:t = matchstr(l:line, '^#\{1,6\}\s\+\zs.*')
                 call add(l:entries, {'lnum': l:lnum, 'label': repeat('  ', len(l:h) - 1) . l:h . ' ' . l:t})
             endif
-        else
-            if l:line =~# '<<-\?\s*[''"]\?EOF[''"]\?' | let l:in_heredoc = 1
+            else
+                if l:line =~# '<<-\?\s*[''"]\?EOF[''"]\?' | let l:in_heredoc = 1
             elseif l:line =~# '^\s*EOF\s*$' | let l:in_heredoc = 0 | endif
             if !l:in_heredoc
                 if l:line =~# '^\s*function\s\+[a-zA-Z_][a-zA-Z0-9_]*'
@@ -559,7 +630,10 @@ function! s:ToggleOutlineSidebar() abort
                 call add(l:entries, {'lnum': l:lnum, 'label': '[var] ' . l:v})
             endif
         endif
-    endfor
+        endfor
+    endif
+        endfor
+    endif
 
     if empty(l:entries)
         echo '[Taglist] No symbols found.'
