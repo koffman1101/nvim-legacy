@@ -91,8 +91,8 @@ vim.opt.tabstop = 4
 vim.opt.shiftwidth = 4
 vim.opt.softtabstop = 4
 vim.opt.expandtab = true
-vim.opt.ignorecase = true
-vim.opt.smartcase = true
+vim.opt.ignorecase = false
+vim.opt.smartcase = false
 vim.opt.wildmenu = true
 vim.opt.shortmess:append("A")
 vim.opt.wildmode = "longest:full,full"
@@ -111,7 +111,7 @@ local function set_colors()
   vim.api.nvim_set_hl(0, "Function", { ctermfg = 229, bold = true })
   vim.api.nvim_set_hl(0, "Identifier", { ctermfg = 150 })
   pcall(vim.cmd, [[
-    syntax match cCustomFunc /\<[a-zA-Z_][a-zA-Z0-9_]*\>\s*(/me=e-1 containedin=ALLBUT,cComment,cCommentL,cString,cPreProc,javaScriptStringD,javaScriptStringS,javaScriptTemplate,javaScriptComment,javaScriptLineComment,htmlString,htmlComment,shDoubleQuote,shSingleQuote,shComment
+    syntax match cCustomFunc /\<[a-zA-Z_][a-zA-Z0-9_]*\>\s*(\@=/
     hi def link cCustomFunc Function
   ]])
 end
@@ -655,35 +655,58 @@ cat << 'LUA_EOF3B2' >> "\$HOME/.config/nvim/init.lua"
 local function collect_c_symbols(bufnr, out, seen_lines)
   local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
   local brace_depth = 0
-  local skip_kw = { ["if"]=1, ["while"]=1, ["for"]=1, ["switch"]=1, ["return"]=1, ["sizeof"]=1, ["typeof"]=1, ["defined"]=1 }
+  local in_block_comment = false
+  local pending_anon_tag = nil
+  local skip_kw = { ["if"]=1, ["while"]=1, ["for"]=1, ["switch"]=1, ["return"]=1, ["sizeof"]=1, ["typeof"]=1, ["defined"]=1, ["__attribute__"]=1 }
 
-  for lnum, line in ipairs(lines) do
-    local clean = line:gsub([[//.*\$]], ""):gsub([[/\*.-%*/]], "")
-    local mac = clean:match("^%s*#%s*define%s+([a-zA-Z_][a-zA-Z0-9_]*)")
+  for lnum, raw_line in ipairs(lines) do
+    local buf = {}
+    local i, len = 1, #raw_line
+    while i <= len do
+      if in_block_comment then
+        local close_idx = raw_line:find("%*/", i)
+        if close_idx then in_block_comment = false; i = close_idx + 2 else break end
+      else
+        local line_cmt = raw_line:find("//", i, true)
+        local blk_cmt = raw_line:find("/%*", i)
+        if line_cmt and (not blk_cmt or line_cmt < blk_cmt) then
+          table.insert(buf, raw_line:sub(i, line_cmt - 1)); break
+        elseif blk_cmt then
+          table.insert(buf, raw_line:sub(i, blk_cmt - 1)); in_block_comment = true; i = blk_cmt + 2
+        else
+          table.insert(buf, raw_line:sub(i)); break
+        end
+      end
+    end
+    local no_str = table.concat(buf, " "):gsub([["([^"\]|\.)*"]], '""'):gsub([['([^'\]|\.)*']], "''")
+
+    local mac = no_str:match("^%s*#%s*define%s+([a-zA-Z_][a-zA-Z0-9_]*)")
     if mac and not seen_lines[lnum] then
       table.insert(out, { lnum = lnum, label = "[macro] " .. mac })
       seen_lines[lnum] = true
     end
 
     if brace_depth == 0 and not seen_lines[lnum] then
-      local tag_type, tag_name = clean:match("^%s*typedef%s+(struct)%s+([a-zA-Z_][a-zA-Z0-9_]*)")
-      if not tag_type then tag_type, tag_name = clean:match("^%s*(struct)%s+([a-zA-Z_][a-zA-Z0-9_]*)%s*{?") end
-      if not tag_type then tag_type, tag_name = clean:match("^%s*typedef%s+(enum)%s+([a-zA-Z_][a-zA-Z0-9_]*)") end
-      if not tag_type then tag_type, tag_name = clean:match("^%s*(enum)%s+([a-zA-Z_][a-zA-Z0-9_]*)%s*{?") end
+      local tag_type, tag_name = no_str:match("^%s*typedef%s+(struct|enum|union)%s+([a-zA-Z_][a-zA-Z0-9_]*)")
+      if not tag_type then tag_type, tag_name = no_str:match("^%s*(struct|enum|union)%s+([a-zA-Z_][a-zA-Z0-9_]*)%s*{?") end
       if tag_type and tag_name then
         table.insert(out, { lnum = lnum, label = "[" .. tag_type .. "] " .. tag_name })
         seen_lines[lnum] = true
+      elseif no_str:match("^%s*typedef%s+struct%s*{") then pending_anon_tag = "struct"
+      elseif no_str:match("^%s*typedef%s+enum%s*{") then pending_anon_tag = "enum"
+      elseif no_str:match("^%s*typedef%s+union%s*{") then pending_anon_tag = "union"
       end
 
-      if not seen_lines[lnum] and not clean:match("^%s*#") and not clean:match("^%s*typedef") then
-        local before_paren = clean:match("^%s*([a-zA-Z_][%w%s%*_]+)%s*%(")
+      if not seen_lines[lnum] and not no_str:match("^%s*#") and not no_str:match("^%s*typedef") and not no_str:match("=") then
+        local scrubbed = no_str:gsub("__attribute__%s*%b()", " ")
+        local before_paren = scrubbed:match("^%s*([a-zA-Z_][%w%s%*_]+)%s*%(")
         local fn_name = nil
         if before_paren then
-          if before_paren:match("%S+%s+%*?%s*[a-zA-Z_][a-zA-Z0-9_]*%s*\$") then
-            fn_name = before_paren:match("([a-zA-Z_][a-zA-Z0-9_]*)%s*\$")
-          elseif before_paren:match("^%s*[a-zA-Z_][a-zA-Z0-9_]*%s*\$") and lnum > 1 then
-            local prev = (lines[lnum - 1] or ""):gsub([[//.*\$]], "")
-            if prev:match("^%s*[a-zA-Z_][%w%s%*_]+%s*\$") and not prev:match(";%s*\$") and not prev:match("^%s*#") then
+          if before_paren:match("%S+%s+%*?%s*[a-zA-Z_][a-zA-Z0-9_]*%s*$") then
+            fn_name = before_paren:match("([a-zA-Z_][a-zA-Z0-9_]*)%s*$")
+          elseif before_paren:match("^%s*[a-zA-Z_][a-zA-Z0-9_]*%s*$") and lnum > 1 then
+            local prev = (lines[lnum - 1] or ""):gsub([[//.*$]], ""):gsub([[/\*.-%*/]], "")
+            if prev:match("^%s*[a-zA-Z_][%w%s%*_]+%s*$") and not prev:match(";%s*$") and not prev:match("^%s*#") then
               fn_name = before_paren:match("([a-zA-Z_][a-zA-Z0-9_]*)")
             end
           end
@@ -694,19 +717,31 @@ local function collect_c_symbols(bufnr, out, seen_lines)
         end
       end
 
-      if not seen_lines[lnum] and clean:match([[;%s*\$]]) and not clean:match("^%s*#") and not clean:match("^%s*typedef") and not clean:match("%(") then
-        local decl = clean:gsub([[=.*\(]], ""):gsub("\%b[]", ""):gsub([[;\%s*\)]], "")
-        local gvar = decl:match("([a-zA-Z_][a-zA-Z0-9_]*)%s*\$")
-        if gvar and gvar ~= "struct" and gvar ~= "enum" and gvar ~= "union" then
-          table.insert(out, { lnum = lnum, label = "[var] " .. gvar })
-          seen_lines[lnum] = true
+      if not seen_lines[lnum] and not no_str:match("^%s*#") and not no_str:match("^%s*typedef") then
+        local lhs = no_str:gsub([[=.*$]], "")
+        if (no_str:match([[;%s*$]]) or no_str:match("=%s*{")) and not lhs:match("%(") then
+          local gvar = lhs:gsub("%b[]", ""):gsub([[;%s*$]], ""):match("([a-zA-Z_][a-zA-Z0-9_]*)%s*$")
+          if gvar and gvar ~= "struct" and gvar ~= "enum" and gvar ~= "union" and not skip_kw[gvar] then
+            table.insert(out, { lnum = lnum, label = "[var] " .. gvar })
+            seen_lines[lnum] = true
+          end
         end
       end
     end
 
-    for ch in clean:gmatch("[{}]") do
+    for ch in no_str:gmatch("[{}]") do
       if ch == "{" then brace_depth = brace_depth + 1
-      elseif ch == "}" and brace_depth > 0 then brace_depth = brace_depth - 1 end
+      elseif ch == "}" and brace_depth > 0 then
+        brace_depth = brace_depth - 1
+        if brace_depth == 0 and pending_anon_tag and not seen_lines[lnum] then
+          local alias = no_str:match("}%s*([a-zA-Z_][a-zA-Z0-9_]*)%s*;")
+          if alias then
+            table.insert(out, { lnum = lnum, label = "[" .. pending_anon_tag .. "] " .. alias })
+            seen_lines[lnum] = true
+          end
+          pending_anon_tag = nil
+        end
+      end
     end
   end
 end
@@ -842,14 +877,29 @@ local function search_def_rg()
   if is_sh then
     pattern = [=[^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+|declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?)?]=] .. word .. [=[[[:space:]]*=|^[[:space:]]*function[[:space:]]+]=] .. word .. [[\b|^[[:space:]]*]=] .. word .. [=[[[:space:]]*\([[:space:]]*\)]=]
   end
-  local cmd = { "rg", "--vimgrep", "--smart-case", "-g", non_code_glob }
+  local cmd = { "rg", "--vimgrep", "--hidden", "--no-ignore", "--smart-case", "-g", non_code_glob }
   local use_sh_list = false
   if is_sh and #get_sh_files(false) > 0 then use_sh_list = true
-  elseif rg_type then table.insert(cmd, "-t"); table.insert(cmd, rg_type) end
+  elseif rg_type == "c" or rg_type == "cpp" then table.insert(cmd, "-g"); table.insert(cmd, "*.{c,h,cpp,hpp,cc,hh}") elseif rg_type then table.insert(cmd, "-t"); table.insert(cmd, rg_type) end
   table.insert(cmd, pattern)
   if use_sh_list then vim.list_extend(cmd, get_sh_files(false)) end
 
   local out = vim.fn.systemlist(cmd)
+  if (vim.v.shell_error ~= 0 or #out == 0) and not is_sh then
+    local root = nil
+    for _, rel in ipairs({ "..", "../..", "../../.." }) do
+      if vim.fn.isdirectory(rel .. "/include") == 1 or vim.fn.filereadable(rel .. "/Makefile") == 1 or vim.fn.filereadable(rel .. "/CMakeLists.txt") == 1 or vim.fn.isdirectory(rel .. "/.git") == 1 then
+        root = rel
+        break
+      end
+    end
+    if not root and vim.fn.isdirectory("..") == 1 then root = ".." end
+    if root then
+      local cmd_up = vim.deepcopy(cmd)
+      table.insert(cmd_up, root)
+      out = vim.fn.systemlist(cmd_up)
+    end
+  end
   local filtered = {}
   for _, line in ipairs(out) do
     local text = line:match("^[^:]+:%d+:%d+:(.*)$") or line
@@ -881,7 +931,7 @@ vim.keymap.set("n", "<leader>d", function()
   if is_sh then
     pattern = [=[^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+|declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?)?[[:alnum:]_]*]=] .. sym_pat .. [=[[[:alnum:]_]*[[:space:]]*=|^[[:space:]]*function[[:space:]]+[[:alnum:]_]*]=] .. sym_pat .. [=[[[:alnum:]_]*\b|^[[:space:]]*[[:alnum:]_]*]=] .. sym_pat .. [=[[[:alnum:]_]*[[:space:]]*\([[:space:]]*\)]=]
   end
-  local cmd = { "rg", "--vimgrep", "--smart-case", "-g", non_code_glob }
+  local cmd = { "rg", "--vimgrep", "--hidden", "--no-ignore", "--smart-case", "-g", non_code_glob }
   local use_sh_list = false
   if is_sh and #get_sh_files(false) > 0 then use_sh_list = true
   elseif rg_type then table.insert(cmd, "-t"); table.insert(cmd, rg_type) end
@@ -912,7 +962,7 @@ local function search_refs_rg()
   local bft = vim.bo.filetype
   local rg_type = type_map[bft]
   local is_sh = (bft == "sh" or bft == "bash" or bft == "zsh" or rg_type == "sh")
-  local cmd = { "rg", "--vimgrep", "--smart-case", "-g", non_code_glob }
+  local cmd = { "rg", "--vimgrep", "--hidden", "--no-ignore", "--smart-case", "-g", non_code_glob }
   local use_sh_list = false
   if is_sh and #get_sh_files(false) > 0 then use_sh_list = true
   elseif rg_type then table.insert(cmd, "-t"); table.insert(cmd, rg_type) end
@@ -963,7 +1013,7 @@ vim.keymap.set("n", "<leader>g", function()
   local is_sh = (bft == "sh" or bft == "bash" or bft == "zsh" or rg_type == "sh")
   local q = vim.fn.input("Grep [" .. (rg_type or "all") .. "]: ")
   if q == "" then return end
-  local cmd = { "rg", "--vimgrep", "--smart-case", "-g", non_code_glob }
+  local cmd = { "rg", "--vimgrep", "--hidden", "--no-ignore", "--smart-case", "-g", non_code_glob }
   local use_sh_list = false
   if is_sh and #get_sh_files(false) > 0 then use_sh_list = true
   elseif rg_type then table.insert(cmd, "-t"); table.insert(cmd, rg_type) end
@@ -1023,7 +1073,14 @@ vim.keymap.set("n", "gl", function()
   apply_symbol_hl(pat)
 end, { desc = "Highlight symbol in local function scope" })
 
-vim.keymap.set("n", "<Esc>", clear_symbol_hl, { silent = true, desc = "Clear all highlights" })
+vim.keymap.set("n", "<Esc>", function()
+    vim.cmd("nohlsearch")
+    for _, m in ipairs(vim.fn.getmatches()) do
+        if m.group == "Search" or m.group == "IncSearch" or m.group == "SymbolHighlight" then
+            pcall(vim.fn.matchdelete, m.id)
+        end
+    end
+end, { silent = true, desc = "Clear search and gl local highlights" })
 LUA_EOF4B1
 EOF
 cat << 'EOF' >> install_nvim_legacy.sh

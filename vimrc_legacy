@@ -3,6 +3,7 @@
 " Drop-in single file: cp vimrc_legacy ~/.vimrc
 " ============================================================================
 set nocompatible
+set report=0
 set noswapfile nobackup nowritebackup
 syntax on
 let g:is_bash = 1
@@ -46,7 +47,7 @@ function! s:SetColors() abort
     hi QuickFixLine ctermfg=255 ctermbg=24 cterm=bold
     hi CursorLine ctermfg=255 ctermbg=24 cterm=bold
     hi Search ctermfg=16 ctermbg=221 cterm=bold
-    silent! syntax match cCustomFunc /\<[a-zA-Z_][a-zA-Z0-9_]*\>\s*(/me=e-1 containedin=ALLBUT,cComment,cCommentL,cString,cPreProc,javaScriptStringD,javaScriptStringS,javaScriptComment,javaScriptLineComment,htmlString,htmlComment,shDoubleQuote,shSingleQuote,shComment
+    silent! syntax match cCustomFunc /\<[a-zA-Z_][a-zA-Z0-9_]*\>\s*(\@=/
     hi def link cCustomFunc Function
 endfunction
 call s:SetColors()
@@ -64,8 +65,8 @@ set softtabstop=4
 set expandtab
 set autoindent
 set smartindent
-set ignorecase
-set smartcase
+set noignorecase
+set nosmartcase
 set hlsearch
 set incsearch
 set wildmenu
@@ -263,7 +264,7 @@ function! s:RunRgScoped(pattern, is_sh, rg_type) abort
     if !executable('rg')
         return systemlist('grep -rnE --exclude-dir=.svn --exclude-dir=.git --exclude="*.o" --exclude="*.log" ' . shellescape(a:pattern) . ' .')
     endif
-    let l:cmd = 'rg --vimgrep --smart-case -g ' . shellescape(s:non_code_glob)
+    let l:cmd = 'rg --vimgrep --hidden --no-ignore --smart-case -g ' . shellescape(s:non_code_glob)
     if a:is_sh
         let l:sh_list = s:GetShFiles(0)
         if !empty(l:sh_list)
@@ -271,6 +272,8 @@ function! s:RunRgScoped(pattern, is_sh, rg_type) abort
             return systemlist(l:cmd . ' ' . shellescape(a:pattern) . ' ' . join(l:quoted, ' '))
         endif
         let l:cmd .= ' -t sh'
+    elseif a:rg_type ==# 'c' || a:rg_type ==# 'cpp'
+        let l:cmd .= ' -g ' . shellescape('*.{c,h,cpp,hpp,cc,hh}')
     elseif !empty(a:rg_type)
         let l:cmd .= ' -t ' . shellescape(a:rg_type)
     endif
@@ -288,13 +291,19 @@ function! s:SmartGoToDef() abort
     if l:is_sh
         let l:pat = '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+|declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?)?' . l:word . '[[:space:]]*=|^[[:space:]]*function[[:space:]]+' . l:word . '\b|^[[:space:]]*' . l:word . '[[:space:]]*\([[:space:]]*\)'
     elseif l:bft ==# 'c' || l:bft ==# 'cpp' || l:bft ==# 'objc' || l:bft ==# 'objcpp'
-        let l:pat = '^[[:space:]]*#[[:space:]]*define[[:space:]]+' . l:word . '\b|^[[:space:]]*(typedef[[:space:]]+)?(struct|enum|union)[[:space:]]+' . l:word . '\b|^[a-zA-Z_][a-zA-Z0-9_[:space:]\*]+[[:space:]]+\*?' . l:word . '[[:space:]]*\([^;]*$'
+        let l:pat = '^\s*#\s*define\s+' . l:word . '\b|^\s*(typedef\s+)?(struct|enum|union)\s+' . l:word . '\b|^\s*\}\s*' . l:word . '\s*;|^\s*typedef\b[^;]*\b' . l:word . '\s*;|^[a-zA-Z_][a-zA-Z0-9_\s\*]+\s+\*?' . l:word . '\s*\([^;]*$'
     elseif l:bft ==# 'python'
         let l:pat = '^[[:space:]]*(async[[:space:]]+)?(def|class)[[:space:]]+' . l:word . '\b'
     else
         let l:pat = '^[[:space:]]*(export[[:space:]]+|async[[:space:]]+)?(function|def|class|fn|func|sub|struct|enum|type)[[:space:]]+' . l:word . '\b|^[[:space:]]*' . l:word . '[[:space:]]*(=|\([[:space:]]*\))'
     endif
-    let l:out = filter(s:RunRgScoped(l:pat, l:is_sh, l:rg_type), 'matchstr(v:val, "^[^:]*:\\d\\+:\\d\\+:\\zs.*") !~# "^\\s*#"')
+    let l:out = s:RunRgScoped(l:pat, l:is_sh, l:rg_type)
+    if empty(l:out) && !empty(expand('%:p:h')) && expand('%:p:h') !=# getcwd() && executable('rg')
+        let l:out = systemlist('rg --vimgrep --hidden --no-ignore --smart-case -g ' . shellescape(s:non_code_glob) . ' -g ' . shellescape('*.{c,h,cpp,hpp,cc,hh}') . ' ' . shellescape(l:pat) . ' ' . shellescape(expand('%:p:h')))
+    endif
+    if l:is_sh
+        call filter(l:out, 'matchstr(v:val, "^[^:]*:\\d\\+:\\d\\+:\\zs.*") !~# "^\\s*#"')
+    endif
     if empty(l:out)
         echohl WarningMsg | echo 'No definition found for: ' . l:word | echohl None
         return
@@ -317,13 +326,19 @@ function! s:FuzzyJumpDef() abort
     if l:is_sh
         let l:pat = '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+|declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?)?' . l:full_sym . '[[:space:]]*=|^[[:space:]]*function[[:space:]]+' . l:full_sym . '\b|^[[:space:]]*' . l:full_sym . '[[:space:]]*\([[:space:]]*\)'
     elseif l:bft ==# 'c' || l:bft ==# 'cpp' || l:bft ==# 'objc' || l:bft ==# 'objcpp'
-        let l:pat = '^[[:space:]]*#[[:space:]]*define[[:space:]]+' . l:full_sym . '\b|^[[:space:]]*(typedef[[:space:]]+)?(struct|enum|union)[[:space:]]+' . l:full_sym . '\b|^[a-zA-Z_][a-zA-Z0-9_[:space:]\*]+[[:space:]]+\*?' . l:full_sym . '[[:space:]]*\([^;]*$'
+        let l:pat = '^\s*#\s*define\s+' . l:full_sym . '\b|^\s*(typedef\s+)?(struct|enum|union)\s+' . l:full_sym . '\b|^\s*\}\s*' . l:full_sym . '\s*;|^\s*typedef\b[^;]*\b' . l:full_sym . '\s*;|^[a-zA-Z_][a-zA-Z0-9_\s\*]+\s+\*?' . l:full_sym . '\s*\([^;]*$'
     elseif l:bft ==# 'python'
         let l:pat = '^[[:space:]]*(async[[:space:]]+)?(def|class)[[:space:]]+' . l:full_sym . '\b'
     else
         let l:pat = '^[[:space:]]*(export[[:space:]]+|async[[:space:]]+)?(function|def|class|fn|func|sub|struct|enum|type)[[:space:]]+' . l:full_sym . '\b|^[[:space:]]*' . l:full_sym . '[[:space:]]*(=|\([[:space:]]*\))'
     endif
-    let l:out = filter(s:RunRgScoped(l:pat, l:is_sh, l:rg_type), 'matchstr(v:val, "^[^:]*:\\d\\+:\\d\\+:\\zs.*") !~# "^\\s*#"')
+    let l:out = s:RunRgScoped(l:pat, l:is_sh, l:rg_type)
+    if empty(l:out) && !empty(expand('%:p:h')) && expand('%:p:h') !=# getcwd() && executable('rg')
+        let l:out = systemlist('rg --vimgrep --hidden --no-ignore --smart-case -g ' . shellescape(s:non_code_glob) . ' -g ' . shellescape('*.{c,h,cpp,hpp,cc,hh}') . ' ' . shellescape(l:pat) . ' ' . shellescape(expand('%:p:h')))
+    endif
+    if l:is_sh
+        call filter(l:out, 'matchstr(v:val, "^[^:]*:\\d\\+:\\d\\+:\\zs.*") !~# "^\\s*#"')
+    endif
     if empty(l:out)
         echohl WarningMsg | echo 'No definition found for: ' . l:raw | echohl None
         return
@@ -400,19 +415,48 @@ function! s:HighlightLocalScope() abort
     let l:total = line('$')
     let l:start = 1
     let l:end = l:total
-    for l:l in range(l:cur, 1, -1)
-        if getline(l:l) =~# '^\s*\(function\s\+[a-zA-Z0-9_]\+\|[a-zA-Z0-9_]\+\s*(\s*)\s*{\?\)'
-            let l:start = l:l
-            break
+    let l:bft = &filetype
+    if l:bft ==# 'c' || l:bft ==# 'cpp' || l:bft ==# 'objc' || l:bft ==# 'objcpp' || l:bft ==# 'java' || l:bft ==# 'rust' || l:bft ==# 'go' || l:bft ==# 'javascript' || l:bft ==# 'typescript'
+        let l:save_view = winsaveview()
+        let l:open_l = 0
+        let l:close_l = 0
+        while 1
+            let l:pos = searchpairpos('{', '', '}', 'bW')
+            if l:pos[0] <= 0 | break | endif
+            let l:open_l = l:pos[0]
+            call cursor(l:pos[0], l:pos[1])
+            if l:pos[1] == 1
+                let l:cpos = searchpairpos('{', '', '}', 'nW')
+                if l:cpos[0] > 0 | let l:close_l = cpos[0] | endif
+                break
+            endif
+        endwhile
+        call winrestview(l:save_view)
+        if l:open_l > 0 && l:close_l >= l:cur
+            let l:start = l:open_l
+            for l:h in range(l:open_l, max([1, l:open_l - 6]), -1)
+                let l:hl = getline(l:h)
+                if l:hl =~# '^\s*\(}\|;\|#\)\s*$' | break | endif
+                let l:start = l:h
+                if l:hl =~# '^[a-zA-Z_]' | break | endif
+            endfor
+            let l:end = l:close_l
         endif
-    endfor
-    if l:start > 1
-        for l:l in range(l:start + 1, l:total)
-            if getline(l:l) =~# '^\s*}\s*$'
-                let l:end = l:l
+    else
+        for l:l in range(l:cur, 1, -1)
+            if getline(l:l) =~# '^\s*\(function\s\+[a-zA-Z0-9_]\+\|[a-zA-Z0-9_]\+\s*(\s*)\s*{\?\)'
+                let l:start = l:l
                 break
             endif
         endfor
+        if l:start > 1
+            for l:l in range(l:start + 1, l:total)
+                if getline(l:l) =~# '^}\s*$'
+                    let l:end = l:l
+                    break
+                endif
+            endfor
+        endif
     endif
     let l:pat = printf('\%%>%dl\%%<%dl\<%s\>', max([0, l:start - 1]), l:end + 1, escape(l:word, '\/'))
     call s:ApplySymbolHl(l:pat)
@@ -724,3 +768,19 @@ function! s:SystemCut() range abort
     endif
 endfunction
 xnoremap <silent> <leader>c :call <SID>SystemCut()<CR>
+
+" Render #if 0 ... #endif blocks as Comment color in C/C++
+augroup CIf0CommentHighlight
+    autocmd!
+    autocmd FileType,Syntax c,cpp,objc,objcpp highlight! link cCppOut Comment
+    autocmd FileType,Syntax c,cpp,objc,objcpp highlight! link cCppOutElse Comment
+    autocmd FileType,Syntax c,cpp,objc,objcpp highlight! link cCppOutIf Comment
+    autocmd FileType,Syntax c,cpp,objc,objcpp highlight! link cCppOutIf2 Comment
+    autocmd FileType,Syntax c,cpp,objc,objcpp highlight! link cCppOutSkip Comment
+    autocmd Syntax c,cpp,objc,objcpp syntax match cIf0Dir /^\s*#\s*\(if\|ifdef\|ifndef\|elif\|else\|endif\)\>.*$/ contained
+    autocmd Syntax c,cpp,objc,objcpp syntax region cIf0Nested matchgroup=PreProc start=/^\s*#\s*if\(def\|ndef\)\?\>/ end=/^\s*#\s*endif\>/ contained contains=cIf0Nested,cIf0Dir
+    autocmd Syntax c,cpp,objc,objcpp syntax region cIf0Comment matchgroup=PreProc start=/^\s*#\s*if\s\+0\>/ end=/^\s*#\s*endif\>/ contains=cIf0Nested,cIf0Dir,@NoSpell keepend
+    autocmd FileType,Syntax c,cpp,objc,objcpp highlight! link cIf0Dir PreProc
+    autocmd FileType,Syntax c,cpp,objc,objcpp highlight! link cIf0Comment Comment
+    autocmd FileType,Syntax c,cpp,objc,objcpp highlight! link cIf0Nested Comment
+augroup END
