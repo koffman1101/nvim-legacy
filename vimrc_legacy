@@ -7,6 +7,7 @@ set report=0
 set noswapfile nobackup nowritebackup
 syntax on
 let g:is_bash = 1
+let g:sh_minlines = 1500
 filetype plugin indent on
 runtime! macros/matchit.vim
 
@@ -260,16 +261,28 @@ endfunction
 
 command! RefreshShFiles echo '[RefreshShFiles] Indexed ' . len(s:GetShFiles(1)) . ' shell scripts'
 
+function! s:DrainTypeahead() abort
+    while getchar(0) != 0
+    endwhile
+endfunction
+
 function! s:RunRgScoped(pattern, is_sh, rg_type) abort
+    echon '[Searching...] '
     if !executable('rg')
-        return systemlist('grep -rnE --exclude-dir=.svn --exclude-dir=.git --exclude="*.o" --exclude="*.log" ' . shellescape(a:pattern) . ' .')
+        let l:gres = systemlist('grep -rnE --exclude-dir=.svn --exclude-dir=.git --exclude-dir=build --exclude-dir=out --exclude="*.o" --exclude="*.log" ' . shellescape(a:pattern) . ' .')
+        call s:DrainTypeahead()
+        silent! redraw!
+        return l:gres
     endif
-    let l:cmd = 'rg --vimgrep --hidden --no-ignore --smart-case -g ' . shellescape(s:non_code_glob)
+    let l:cmd = 'rg --vimgrep --hidden --no-ignore --max-filesize 1M --smart-case -g ' . shellescape(s:non_code_glob) . ' -g ' . shellescape('!**/{.git,.svn,node_modules,target,__pycache__}/**')
     if a:is_sh
         let l:sh_list = s:GetShFiles(0)
         if !empty(l:sh_list)
             let l:quoted = map(copy(l:sh_list), 'shellescape(v:val)')
-            return systemlist(l:cmd . ' ' . shellescape(a:pattern) . ' ' . join(l:quoted, ' '))
+            let l:sh_res = systemlist(l:cmd . ' ' . shellescape(a:pattern) . ' ' . join(l:quoted, ' '))
+            call s:DrainTypeahead()
+            silent! redraw!
+            return l:sh_res
         endif
         let l:cmd .= ' -t sh'
     elseif a:rg_type ==# 'c' || a:rg_type ==# 'cpp'
@@ -278,6 +291,7 @@ function! s:RunRgScoped(pattern, is_sh, rg_type) abort
         let l:cmd .= ' -t ' . shellescape(a:rg_type)
     endif
     let l:res = systemlist(l:cmd . ' ' . shellescape(a:pattern))
+    call s:DrainTypeahead()
     silent! redraw!
     return l:res
 endfunction
@@ -314,33 +328,24 @@ endfunction
 nnoremap <silent> gd :call <SID>SmartGoToDef()<CR>
 
 function! s:FuzzyJumpDef() abort
-    let l:ft = empty(&filetype) ? 'all' : &filetype
-    let l:raw = substitute(input('Jump to Def [' . l:ft . ']: '), '^\s\+\|\s\+$', '', 'g')
+    let l:raw = substitute(input('Jump to Def [all langs]: '), '^\s\+\|\s\+$', '', 'g')
     if empty(l:raw) | return | endif
-    let l:parts = map(split(l:raw), 'escape(v:val, "\\.^$*+?()[]{}|")')
+    let l:parts = map(split(l:raw), 'escape(v:val, "\.^$*+?()[]{}|")')
     let l:sym_pat = join(l:parts, '[[:alnum:]_]*')
-    let l:bft = &filetype
-    let l:rg_type = get(s:type_map, l:bft, '')
-    let l:is_sh = (l:bft ==# 'sh' || l:bft ==# 'bash' || l:bft ==# 'zsh' || l:rg_type ==# 'sh')
     let l:full_sym = '[[:alnum:]_]*' . l:sym_pat . '[[:alnum:]_]*'
-    if l:is_sh
-        let l:pat = '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+|declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?)?' . l:full_sym . '[[:space:]]*=|^[[:space:]]*function[[:space:]]+' . l:full_sym . '\b|^[[:space:]]*' . l:full_sym . '[[:space:]]*\([[:space:]]*\)'
-    elseif l:bft ==# 'c' || l:bft ==# 'cpp' || l:bft ==# 'objc' || l:bft ==# 'objcpp'
-        let l:pat = '^\s*#\s*define\s+' . l:full_sym . '\b|^\s*(typedef\s+)?(struct|enum|union)\s+' . l:full_sym . '\b|^\s*\}\s*' . l:full_sym . '\s*;|^\s*typedef\b[^;]*\b' . l:full_sym . '\s*;|^[a-zA-Z_][a-zA-Z0-9_\s\*]+\s+\*?' . l:full_sym . '\s*\([^;]*$'
-    elseif l:bft ==# 'python'
-        let l:pat = '^[[:space:]]*(async[[:space:]]+)?(def|class)[[:space:]]+' . l:full_sym . '\b'
-    else
-        let l:pat = '^[[:space:]]*(export[[:space:]]+|async[[:space:]]+)?(function|def|class|fn|func|sub|struct|enum|type)[[:space:]]+' . l:full_sym . '\b|^[[:space:]]*' . l:full_sym . '[[:space:]]*(=|\([[:space:]]*\))'
-    endif
-    let l:out = s:RunRgScoped(l:pat, l:is_sh, l:rg_type)
-    if empty(l:out) && !empty(expand('%:p:h')) && expand('%:p:h') !=# getcwd() && executable('rg')
-        let l:out = systemlist('rg --vimgrep --hidden --no-ignore --smart-case -g ' . shellescape(s:non_code_glob) . ' -g ' . shellescape('*.{c,h,cpp,hpp,cc,hh}') . ' ' . shellescape(l:pat) . ' ' . shellescape(expand('%:p:h')))
-    endif
-    if l:is_sh
-        call filter(l:out, 'matchstr(v:val, "^[^:]*:\\d\\+:\\d\\+:\\zs.*") !~# "^\\s*#"')
-    endif
+    let l:pat = '^[[:space:]]*#[[:space:]]*define[[:space:]]+' . l:full_sym . ''
+        \ . '|^[[:space:]]*(typedef[[:space:]]+)?(struct|enum|union)[[:space:]]+' . l:full_sym . ''
+        \ . '|^[[:space:]]*(\}|typedef[^;]*)[[:space:]]*' . l:full_sym . '[[:space:]]*;'
+        \ . '|^[a-zA-Z_][a-zA-Z0-9_[:space:]\*]+[[:space:]]+\*?' . l:full_sym . '[[:space:]]*\([^;]*$'
+        \ . '|^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+|declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?)?' . l:full_sym . '[[:space:]]*='
+        \ . '|^[[:space:]]*export[[:space:]]+-[a-zA-Z]*f[a-zA-Z]*[[:space:]]+' . l:full_sym . ''
+        \ . '|^[[:space:]]*(function[[:space:]]+)?' . l:full_sym . '[[:space:]]*\([[:space:]]*\)'
+        \ . '|^[[:space:]]*(async[[:space:]]+)?function[[:space:]]+' . l:full_sym . ''
+        \ . '|^[[:space:]]*(export[[:space:]]+)?(const|let|var|class|def|fn|func|sub|type)[[:space:]]+' . l:full_sym . ''
+    let l:out = s:RunRgScoped(l:pat, 0, '')
+    call filter(l:out, 'matchstr(v:val, "^[^:]*:\d\+:\d\+:\zs.*") !~# "^\s*\(#\s*\(include\|if\|ifdef\|ifndef\|elif\|else\|endif\|pragma\)\>\|#\s*[^d]\|#\s*$\|//\|/\*\)"')
     if empty(l:out)
-        echohl WarningMsg | echo 'No definition found for: ' . l:raw | echohl None
+        echohl WarningMsg | echo 'No definition found across project for: ' . l:raw | echohl None
         return
     endif
     cgetexpr l:out
@@ -356,10 +361,26 @@ function! s:SmartGoToRefs() abort
     let l:is_sh = (l:bft ==# 'sh' || l:bft ==# 'bash' || l:bft ==# 'zsh' || l:rg_type ==# 'sh')
     let l:out = s:RunRgScoped('\b' . l:word . '\b', l:is_sh, l:rg_type)
     let l:filtered = []
+    let l:is_c = (l:bft ==# 'c' || l:bft ==# 'cpp' || l:bft ==# 'objc' || l:bft ==# 'objcpp')
     for l:line in l:out
         let l:txt = matchstr(l:line, '^[^:]*:\d\+:\d\+:\zs.*')
         if l:is_sh && l:txt =~# '^\s*\(#\|export\s\+' . l:word . '\s*=\|export\s\+-[a-zA-Z]*f[a-zA-Z]*\s\+' . l:word . '\>\|local\s\+' . l:word . '\s*=\|readonly\s\+' . l:word . '\s*=\|declare\s\+[^=]*\s\+' . l:word . '\s*=\|' . l:word . '\s*=\|function\s\+' . l:word . '\>\|' . l:word . '\s*(\s*)\)'
             continue
+        endif
+        if l:is_c
+            " Skip comments, #define/#undef, struct/enum/union/typedef declarations, and function prototypes/definitions
+            if l:txt =~# '^\s*\(//\|/\*\|\*\|#\s*\(define\|undef\)\>\)'
+                continue
+            endif
+            if l:txt =~# '^\s*\%(typedef\s\+\)\?\%(struct\|enum\|union\)\s\+' . l:word . '\>'
+                continue
+            endif
+            if l:txt =~# '^\s*\%(}\|typedef\>[^;]*\)\s*' . l:word . '\s*;'
+                continue
+            endif
+            if l:txt =~# '^[a-zA-Z_][a-zA-Z0-9_\s\*]\+\s\+\*\?' . l:word . '\s*([^;]*[;)]\s*{\?\s*$'
+                continue
+            endif
         endif
         call add(l:filtered, l:line)
     endfor

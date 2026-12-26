@@ -877,7 +877,8 @@ local function search_def_rg()
   if is_sh then
     pattern = [=[^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+|declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?)?]=] .. word .. [=[[[:space:]]*=|^[[:space:]]*function[[:space:]]+]=] .. word .. [[\b|^[[:space:]]*]=] .. word .. [=[[[:space:]]*\([[:space:]]*\)]=]
   end
-  local cmd = { "rg", "--vimgrep", "--hidden", "--no-ignore", "--smart-case", "-g", non_code_glob }
+  vim.api.nvim_echo({ { "[Searching...] ", "Comment" } }, false, {})
+  local cmd = { "rg", "--vimgrep", "--hidden", "--no-ignore", "--max-filesize", "1M", "--smart-case", "-g", "!**/{.git,.svn,node_modules,target,__pycache__}/**", "-g", non_code_glob }
   local use_sh_list = false
   if is_sh and #get_sh_files(false) > 0 then use_sh_list = true
   elseif rg_type == "c" or rg_type == "cpp" then table.insert(cmd, "-g"); table.insert(cmd, "*.{c,h,cpp,hpp,cc,hh}") elseif rg_type then table.insert(cmd, "-t"); table.insert(cmd, rg_type) end
@@ -885,6 +886,7 @@ local function search_def_rg()
   if use_sh_list then vim.list_extend(cmd, get_sh_files(false)) end
 
   local out = vim.fn.systemlist(cmd)
+  while vim.fn.getchar(0) ~= 0 do end
   if (vim.v.shell_error ~= 0 or #out == 0) and not is_sh then
     local root = nil
     for _, rel in ipairs({ "..", "../..", "../../.." }) do
@@ -931,7 +933,8 @@ vim.keymap.set("n", "<leader>d", function()
   if is_sh then
     pattern = [=[^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+|declare[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?)?[[:alnum:]_]*]=] .. sym_pat .. [=[[[:alnum:]_]*[[:space:]]*=|^[[:space:]]*function[[:space:]]+[[:alnum:]_]*]=] .. sym_pat .. [=[[[:alnum:]_]*\b|^[[:space:]]*[[:alnum:]_]*]=] .. sym_pat .. [=[[[:alnum:]_]*[[:space:]]*\([[:space:]]*\)]=]
   end
-  local cmd = { "rg", "--vimgrep", "--hidden", "--no-ignore", "--smart-case", "-g", non_code_glob }
+  vim.api.nvim_echo({ { "[Searching...] ", "Comment" } }, false, {})
+  local cmd = { "rg", "--vimgrep", "--hidden", "--no-ignore", "--max-filesize", "1M", "--smart-case", "-g", "!**/{.git,.svn,node_modules,target,__pycache__}/**", "-g", non_code_glob }
   local use_sh_list = false
   if is_sh and #get_sh_files(false) > 0 then use_sh_list = true
   elseif rg_type then table.insert(cmd, "-t"); table.insert(cmd, rg_type) end
@@ -939,6 +942,7 @@ vim.keymap.set("n", "<leader>d", function()
   if use_sh_list then vim.list_extend(cmd, get_sh_files(false)) end
 
   local out = vim.fn.systemlist(cmd)
+  while vim.fn.getchar(0) ~= 0 do end
   local filtered = {}
   for _, line in ipairs(out) do
     local text = line:match("^[^:]+:%d+:%d+:(.*)$") or line
@@ -962,7 +966,8 @@ local function search_refs_rg()
   local bft = vim.bo.filetype
   local rg_type = type_map[bft]
   local is_sh = (bft == "sh" or bft == "bash" or bft == "zsh" or rg_type == "sh")
-  local cmd = { "rg", "--vimgrep", "--hidden", "--no-ignore", "--smart-case", "-g", non_code_glob }
+  vim.api.nvim_echo({ { "[Searching...] ", "Comment" } }, false, {})
+  local cmd = { "rg", "--vimgrep", "--hidden", "--no-ignore", "--max-filesize", "1M", "--smart-case", "-g", "!**/{.git,.svn,node_modules,target,__pycache__}/**", "-g", non_code_glob }
   local use_sh_list = false
   if is_sh and #get_sh_files(false) > 0 then use_sh_list = true
   elseif rg_type then table.insert(cmd, "-t"); table.insert(cmd, rg_type) end
@@ -970,6 +975,7 @@ local function search_refs_rg()
   if use_sh_list then vim.list_extend(cmd, get_sh_files(false)) end
 
   local out = vim.fn.systemlist(cmd)
+  while vim.fn.getchar(0) ~= 0 do end
   if vim.v.shell_error ~= 0 or #out == 0 then
     vim.notify("No usages found for: " .. word, vim.log.levels.WARN); return
   end
@@ -1013,13 +1019,15 @@ vim.keymap.set("n", "<leader>g", function()
   local is_sh = (bft == "sh" or bft == "bash" or bft == "zsh" or rg_type == "sh")
   local q = vim.fn.input("Grep [" .. (rg_type or "all") .. "]: ")
   if q == "" then return end
-  local cmd = { "rg", "--vimgrep", "--hidden", "--no-ignore", "--smart-case", "-g", non_code_glob }
+  vim.api.nvim_echo({ { "[Searching...] ", "Comment" } }, false, {})
+  local cmd = { "rg", "--vimgrep", "--hidden", "--no-ignore", "--max-filesize", "1M", "--smart-case", "-g", "!**/{.git,.svn,node_modules,target,__pycache__}/**", "-g", non_code_glob }
   local use_sh_list = false
   if is_sh and #get_sh_files(false) > 0 then use_sh_list = true
   elseif rg_type then table.insert(cmd, "-t"); table.insert(cmd, rg_type) end
   table.insert(cmd, q)
   if use_sh_list then vim.list_extend(cmd, get_sh_files(false)) end
   local out = vim.fn.systemlist(cmd)
+  while vim.fn.getchar(0) ~= 0 do end
   if vim.v.shell_error ~= 0 or #out == 0 then
     vim.notify("No matches for: " .. q, vim.log.levels.WARN); return
   end
@@ -1247,3 +1255,14 @@ EOF
 chmod +x install_nvim_legacy.sh
 bash -n install_nvim_legacy.sh && echo "All 4 Parts Assembled & Bash Syntax Verified!"
 
+
+mkdir -p "$HOME/.config/nvim/after/syntax" "$HOME/.vim/after/syntax"
+cat << 'SH_SYN_EOF' > "$HOME/.config/nvim/after/syntax/sh.vim"
+" Fix Vim 7.4 syntax/sh.vim shNoQuote swallowing quotes in *"..."* & support VAR+=(...)
+if exists("b:is_bash") || get(g:, "is_bash", 0)
+  silent! syn clear shNoQuote
+  syn match shNoQuote contained '[^ 	"'`\$()[\]{};|&<>]\+'
+  syn match shVarAssign "\<[a-zA-Z_][a-zA-Z0-9_]*+=" nextgroup=shArray,shDoubleQuote,shSingleQuote,shCmdSubRegion
+endif
+SH_SYN_EOF
+cp "$HOME/.config/nvim/after/syntax/sh.vim" "$HOME/.vim/after/syntax/sh.vim"
